@@ -31,3 +31,4 @@ django_backend/media/
 *.njsproj
 *.sln
 *.sw?
+django_backend/private_media/

@@ -11,14 +11,23 @@ import {
   XSquare, Download, Car, Tent, Home, Baby,
   Sparkles, Bot, Loader2, AlignLeft, X, Upload, AlertCircle, ArrowLeft,
   Building2, Check, XIcon, Toilet, ParkingSquare, PlayCircle,
-  TreePineIcon, Settings, LogIn, LogOut, User, Shield, Lock, CheckCircle
+  TreePineIcon, Settings, LogIn, LogOut, User, Shield, Lock, CheckCircle,
+  MapPinned, ArrowUpDown
 } from 'lucide-react';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import SystemAdmin from './SystemAdmin';
-
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : 'http://localhost:8000');
-const apiUrl = (path) => `${API_BASE_URL}${path}`;
+import { apiFetch, apiJson, apiUrl, getToken, setToken, SESSION_EXPIRED_EVENT } from './api';
+import CompletenessPanel from './park/CompletenessPanel';
+import DocumentSection from './park/DocumentSection';
+import FacilityManager from './park/FacilityManager';
+import FacilityOverview from './park/FacilityOverview';
+import { rowsFromRecords, rowsToPayload, SCORE_FILTERS, scoreTone, validateFacilityRows } from './park/constants';
+import AreaVerification from './map/AreaVerification';
+import BoundaryEditor from './map/BoundaryEditor';
+import { EMPTY_MAP_FILTERS } from './map/filters';
+import ParkLocationMap from './map/ParkLocationMap';
+import ParkMapExplorer from './map/ParkMapExplorer';
 
 // --- UTILITI API GEMINI ---
 const callGeminiAPI = async (prompt) => {
@@ -369,24 +378,25 @@ const SENARAI_PBT = [
 // ==========================================
 // SENARAI PENGGUNA SISTEM
 // ==========================================
+// Kata laluan akaun rasmi disahkan oleh pelayan (/api/auth/login/).
 const USERS = [
-  { username: 'adminjlnj', password: 'admin123', role: 'JLNJ_ADMIN', displayName: 'Admin JLNJ', pbtCode: null },
-  { username: 'pbtmbjb',      password: 'pbt123', role: 'PBT', displayName: 'MBJB',       pbtCode: 'MBJB' },
-  { username: 'pbtmbip',      password: 'pbt123', role: 'PBT', displayName: 'MBIP',       pbtCode: 'MBIP' },
-  { username: 'pbtmbpg',      password: 'pbt123', role: 'PBT', displayName: 'MBPG',       pbtCode: 'MBPG' },
-  { username: 'pbtmpbp',      password: 'pbt123', role: 'PBT', displayName: 'MPBP',       pbtCode: 'MPBP' },
-  { username: 'pbtmpkluang',  password: 'pbt123', role: 'PBT', displayName: 'MPKluang',   pbtCode: 'MPKluang' },
-  { username: 'pbtmpmuar',    password: 'pbt123', role: 'PBT', displayName: 'MPMuar',     pbtCode: 'MPMuar' },
-  { username: 'pbtmpkulai',   password: 'pbt123', role: 'PBT', displayName: 'MPKulai',    pbtCode: 'MPKulai' },
-  { username: 'pbtmpsegamat', password: 'pbt123', role: 'PBT', displayName: 'MPSegamat',  pbtCode: 'MPSegamat' },
-  { username: 'pbtmppengerang', password: 'pbt123', role: 'PBT', displayName: 'MPPengerang', pbtCode: 'MPPengerang' },
-  { username: 'pbtmppn',      password: 'pbt123', role: 'PBT', displayName: 'MPPn',       pbtCode: 'MPPn' },
-  { username: 'pbtmdkt',      password: 'pbt123', role: 'PBT', displayName: 'MDKT',       pbtCode: 'MDKT' },
-  { username: 'pbtmdlabis',   password: 'pbt123', role: 'PBT', displayName: 'MDLabis',    pbtCode: 'MDLabis' },
-  { username: 'pbtmdmersing', password: 'pbt123', role: 'PBT', displayName: 'MDMersing',  pbtCode: 'MDMersing' },
-  { username: 'pbtmdsr',      password: 'pbt123', role: 'PBT', displayName: 'MDSR',       pbtCode: 'MDSR' },
-  { username: 'pbtmdtangkak', password: 'pbt123', role: 'PBT', displayName: 'MDTangkak',  pbtCode: 'MDTangkak' },
-  { username: 'pbtmdyp',      password: 'pbt123', role: 'PBT', displayName: 'MDYP',       pbtCode: 'MDYP' },
+  { username: 'adminjlnj', role: 'JLNJ_ADMIN', displayName: 'Admin JLNJ', pbtCode: null },
+  { username: 'pbtmbjb',      role: 'PBT', displayName: 'MBJB',       pbtCode: 'MBJB' },
+  { username: 'pbtmbip',      role: 'PBT', displayName: 'MBIP',       pbtCode: 'MBIP' },
+  { username: 'pbtmbpg',      role: 'PBT', displayName: 'MBPG',       pbtCode: 'MBPG' },
+  { username: 'pbtmpbp',      role: 'PBT', displayName: 'MPBP',       pbtCode: 'MPBP' },
+  { username: 'pbtmpkluang',  role: 'PBT', displayName: 'MPKluang',   pbtCode: 'MPKluang' },
+  { username: 'pbtmpmuar',    role: 'PBT', displayName: 'MPMuar',     pbtCode: 'MPMuar' },
+  { username: 'pbtmpkulai',   role: 'PBT', displayName: 'MPKulai',    pbtCode: 'MPKulai' },
+  { username: 'pbtmpsegamat', role: 'PBT', displayName: 'MPSegamat',  pbtCode: 'MPSegamat' },
+  { username: 'pbtmppengerang', role: 'PBT', displayName: 'MPPengerang', pbtCode: 'MPPengerang' },
+  { username: 'pbtmppn',      role: 'PBT', displayName: 'MPPn',       pbtCode: 'MPPn' },
+  { username: 'pbtmdkt',      role: 'PBT', displayName: 'MDKT',       pbtCode: 'MDKT' },
+  { username: 'pbtmdlabis',   role: 'PBT', displayName: 'MDLabis',    pbtCode: 'MDLabis' },
+  { username: 'pbtmdmersing', role: 'PBT', displayName: 'MDMersing',  pbtCode: 'MDMersing' },
+  { username: 'pbtmdsr',      role: 'PBT', displayName: 'MDSR',       pbtCode: 'MDSR' },
+  { username: 'pbtmdtangkak', role: 'PBT', displayName: 'MDTangkak',  pbtCode: 'MDTangkak' },
+  { username: 'pbtmdyp',      role: 'PBT', displayName: 'MDYP',       pbtCode: 'MDYP' },
 ];
 
 const loadStoredUsers = () => {
@@ -418,36 +428,58 @@ const updateUserObject = (identifier, updates) => {
   return USERS[index];
 };
 
+// Akaun rasmi (dimiliki pelayan), berbanding akaun yang didaftar sendiri dalam pelayar ini.
+const BUILTIN_USERNAMES = new Set(USERS.map((u) => u.username));
 USERS.push(...loadStoredUsers());
 
 // ==========================================
 // KOMPONEN: HALAMAN LOG MASUK
 // ==========================================
-function LoginPage({ onLogin, onSwitchToRegister, onSwitchToForgot, onSwitchToVerify, onSwitchToResend }) {
+function LoginPage({ onLogin, onGuest, notice, onSwitchToRegister, onSwitchToForgot, onSwitchToVerify, onSwitchToResend }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const finishLogin = (user, token) => {
+    setToken(token);
+    sessionStorage.setItem('etaman_user', JSON.stringify(user));
+    onLogin(user);
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-    setTimeout(() => {
-      const user = USERS.find(u => u.username === username.trim() && u.password === password);
-      if (user) {
-        if (user.email && user.emailVerified === false) {
-          setError('Sila sahkan emel anda terlebih dahulu.');
-        } else {
-          sessionStorage.setItem('etaman_user', JSON.stringify(user));
-          onLogin(user);
-        }
-      } else {
-        setError('Nama pengguna atau kata laluan tidak sah.');
+    const name = username.trim();
+    try {
+      const response = await fetch(apiUrl('/api/auth/login/'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: name, password })
+      });
+      const result = await response.json().catch(() => null);
+      if (response.ok && result?.success) {
+        finishLogin(result.user, result.token);
+        return;
       }
-      setLoading(false);
-    }, 500);
+      // Akaun yang didaftar sendiri tiada rekod pelayan: akses paparan sahaja.
+      const local = USERS.find(u => !BUILTIN_USERNAMES.has(u.username) && u.username === name && u.password === password);
+      if (!local) {
+        setError(response.status === 401 ? result.error : 'Ralat pelayan. Sila cuba lagi.');
+      } else if (local.email && local.emailVerified === false) {
+        setError('Sila sahkan emel anda terlebih dahulu.');
+      } else {
+        const user = { ...local, pbtCode: null };
+        delete user.password;
+        finishLogin(user, null);
+        return;
+      }
+    } catch {
+      setError('Tidak dapat menghubungi pelayan. Sila cuba lagi.');
+    }
+    setLoading(false);
   };
 
   return (
@@ -468,6 +500,8 @@ function LoginPage({ onLogin, onSwitchToRegister, onSwitchToForgot, onSwitchToVe
           <h2 className="text-lg font-semibold text-slate-800 mb-6 flex items-center gap-2">
             <Lock className="w-4 h-4 text-blue-600" /> Log Masuk
           </h2>
+
+          {notice && <p role="status" className="mb-4 border border-orange-300 bg-orange-50 text-orange-900 px-3 py-2 text-sm">{notice}</p>}
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-1">
@@ -534,6 +568,14 @@ function LoginPage({ onLogin, onSwitchToRegister, onSwitchToForgot, onSwitchToVe
             >
               {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <User className="w-4 h-4" />}
               {loading ? '...' : 'Daftar Akaun Baru'}
+            </button>
+
+            <button
+              type="button"
+              onClick={onGuest}
+              className="w-full flex items-center justify-center gap-2 border border-blue-700 text-blue-700 hover:bg-blue-50 py-2.5 text-sm font-semibold transition-colors"
+            >
+              <MapPinned className="w-4 h-4" /> Lihat Taman Awam (Tanpa Log Masuk)
             </button>
           </form>
           <div className="mt-4 text-center text-xs text-slate-500 space-y-2">
@@ -933,6 +975,10 @@ function ForgotPasswordPage({ onBack }) {
       setMessage('Nama pengguna atau emel tidak dijumpai.');
       return;
     }
+    if (BUILTIN_USERNAMES.has(match.username)) {
+      setMessage('Kata laluan akaun rasmi diurus oleh pelayan. Sila hubungi Pentadbir JLNJ.');
+      return;
+    }
     const code = generateVerificationCode();
     updateUserObject(match.username, { resetCode: code });
     setMessage(`Kod tetapan semula dihantar. Kod sementara: ${code}`);
@@ -1047,13 +1093,23 @@ function ForgotPasswordPage({ onBack }) {
 
 export default function SistemPengurusanTaman() {
   const [currentUser, setCurrentUser] = useState(() => {
-    try { return JSON.parse(sessionStorage.getItem('etaman_user')); } catch { return null; }
+    try {
+      const stored = JSON.parse(sessionStorage.getItem('etaman_user'));
+      // Sesi lama tanpa token perlu log masuk semula.
+      return stored && BUILTIN_USERNAMES.has(stored.username) && !getToken() ? null : stored;
+    } catch { return null; }
   });
+  const [sessionNotice, setSessionNotice] = useState('');
   const [authMode, setAuthMode] = useState('login');
   const [tamanList, setTamanList] = useState([]);
   const [activeTab, setActiveTab] = useState('senarai');
   const [editingId, setEditingId] = useState(null);
   const [viewingTaman, setViewingTaman] = useState(null);
+  const [formSection, setFormSection] = useState(null);
+  const [profileReturnTab, setProfileReturnTab] = useState('senarai');
+  const [mapFilters, setMapFilters] = useState(EMPTY_MAP_FILTERS);
+  const [scoreFilter, setScoreFilter] = useState('');
+  const [scoreSort, setScoreSort] = useState('');
   const [tamanToDelete, setTamanToDelete] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -1097,6 +1153,17 @@ export default function SistemPengurusanTaman() {
   useEffect(() => {
     fetchTamanList();
     fetchMasterDaerah();
+  }, [currentUser?.username]); // data kelengkapan bergantung pada pengguna
+
+  useEffect(() => {
+    const onExpired = () => {
+      setToken(null);
+      sessionStorage.removeItem('etaman_user');
+      setSessionNotice('Sesi anda telah tamat. Sila log masuk semula.');
+      setCurrentUser(null);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
   const fetchMasterDaerah = async () => {
@@ -1111,7 +1178,7 @@ export default function SistemPengurusanTaman() {
 
   const fetchTamanList = async () => {
     try {
-      const response = await fetch(apiUrl('/api/taman/'));
+      const response = await apiFetch('/api/taman/');
       const result = await response.json();
       if (result.success) {
         setTamanList(result.data);
@@ -1124,41 +1191,11 @@ export default function SistemPengurusanTaman() {
   };
 
   // --- FUNGSI CRUD (MODUL 1) ---
-  const handleSaveTaman = async (formData) => {
-    try {
-      if (editingId) {
-        // Update existing taman
-        const response = await fetch(apiUrl(`/api/taman/${editingId}/update/`), {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(formData)
-        });
-        const result = await response.json();
-        if (result.success) {
-          setTamanList(tamanList.map(t => t.id === editingId ? result.data : t));
-          setToast({ show: true, message: 'Rekod taman telah berjaya dikemaskini', type: 'success' });
-          setTimeout(() => setToast(prev => ({ ...prev, show: false })), 3000);
-        }
-      } else {
-        // Create new taman
-        const response = await fetch(apiUrl('/api/taman/create/'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(formData)
-        });
-        const result = await response.json();
-        if (result.success) {
-          setTamanList([...tamanList, result.data]);
-          setToast({ show: true, message: 'Rekod taman baharu telah berjaya ditambah', type: 'success' });
-          setTimeout(() => setToast(prev => ({ ...prev, show: false })), 3000);
-        }
-      }
-      setActiveTab('senarai');
-      setEditingId(null);
-    } catch (error) {
-      console.error('Error saving taman:', error);
-      alert('Ralat semasa menyimpan data taman');
-    }
+  const handleFormSaved = async (message) => {
+    await fetchTamanList();
+    showToast(message);
+    setActiveTab('senarai');
+    setEditingId(null);
   };
 
   const handleDeleteTaman = (id) => {
@@ -1166,19 +1203,14 @@ export default function SistemPengurusanTaman() {
   };
 
   const handleBulkDelete = async () => {
-    try {
-      await Promise.all(selectedIds.map(id =>
-        fetch(apiUrl(`/api/taman/${id}/delete/`), { method: 'DELETE' })
-      ));
-      setTamanList(tamanList.filter(t => !selectedIds.includes(t.id)));
-      setSelectedIds([]);
-      setShowBulkDeleteModal(false);
-      setToast({ show: true, message: `${selectedIds.length} rekod taman telah berjaya dipadam`, type: 'success' });
-      setTimeout(() => setToast(prev => ({ ...prev, show: false })), 3000);
-    } catch (error) {
-      console.error('Error deleting taman:', error);
-      alert('Ralat semasa memadam data taman');
-    }
+    const results = await Promise.allSettled(selectedIds.map(id => apiJson(`/api/taman/${id}/delete/`, { method: 'DELETE' })));
+    const deleted = selectedIds.filter((_, i) => results[i].status === 'fulfilled');
+    const failed = results.find(r => r.status === 'rejected');
+    setTamanList(list => list.filter(t => !deleted.includes(t.id)));
+    setSelectedIds([]);
+    setShowBulkDeleteModal(false);
+    if (deleted.length) showToast(`${deleted.length} rekod taman telah berjaya dipadam`);
+    if (failed) alert(`${results.length - deleted.length} rekod gagal dipadam: ${failed.reason.message}`);
   };
 
   const toggleSelectAll = (filteredList) => {
@@ -1193,31 +1225,35 @@ export default function SistemPengurusanTaman() {
 
   const confirmDelete = async () => {
     try {
-      const response = await fetch(apiUrl(`/api/taman/${tamanToDelete}/delete/`), {
-        method: 'DELETE'
-      });
-      const result = await response.json();
-      if (result.success) {
-        setTamanList(tamanList.filter(t => t.id !== tamanToDelete));
-        setToast({ show: true, message: 'Rekod taman telah berjaya dipadam', type: 'success' });
-        setTimeout(() => setToast(prev => ({ ...prev, show: false })), 3000);
-      }
-      setTamanToDelete(null);
+      await apiJson(`/api/taman/${tamanToDelete}/delete/`, { method: 'DELETE' });
+      setTamanList(list => list.filter(t => t.id !== tamanToDelete));
+      showToast('Rekod taman telah berjaya dipadam');
     } catch (error) {
       console.error('Error deleting taman:', error);
-      alert('Ralat semasa memadam data taman');
+      alert(`Ralat semasa memadam data taman: ${error.message}`);
     }
+    setTamanToDelete(null);
   };
 
-  const handleEditTaman = (taman) => {
+  const handleEditTaman = (taman, section = null) => {
     setEditingId(taman.id);
-    setViewingTaman(taman);
+    setFormSection(section);
     setActiveTab('borang');
   };
 
-  const handleViewProfil = (taman) => {
+  const handleViewProfil = (taman, from = 'senarai') => {
     setViewingTaman(taman);
+    setProfileReturnTab(from);
     setActiveTab('profil');
+  };
+
+  const handleViewFromMap = async (id) => {
+    try {
+      const result = await apiJson(`/api/taman/${id}/`);
+      handleViewProfil(result.data, 'peta');
+    } catch (error) {
+      alert(`Gagal membuka profil taman: ${error.message}`);
+    }
   };
 
   useEffect(() => {
@@ -1366,7 +1402,7 @@ export default function SistemPengurusanTaman() {
       for (const taman of importingTaman) {
         try {
           // Create taman with kemudahan as nested object
-          const response = await fetch(apiUrl('/api/taman/create/'), {
+          const response = await apiFetch('/api/taman/create/', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1397,7 +1433,7 @@ export default function SistemPengurusanTaman() {
               });
 
               try {
-                const uploadResponse = await fetch(apiUrl(`/api/taman/${result.id}/upload-image/`), {
+                const uploadResponse = await apiFetch(`/api/taman/${result.id}/upload-image/`, {
                   method: 'POST',
                   body: formDataImage
                 });
@@ -1408,7 +1444,7 @@ export default function SistemPengurusanTaman() {
 
                   if (mainCoverIndex !== null && mainCoverIndex !== undefined && uploadResult.images[mainCoverIndex]) {
                     const selectedImage = uploadResult.images[mainCoverIndex];
-                    await fetch(apiUrl(`/api/taman/${result.id}/image/${selectedImage.id}/set-main-cover/`), {
+                    await apiFetch(`/api/taman/${result.id}/image/${selectedImage.id}/set-main-cover/`, {
                       method: 'POST'
                     });
                   }
@@ -1461,9 +1497,17 @@ export default function SistemPengurusanTaman() {
       const matchParking = filterKemudahan.parking ? t.kemudahan.parking : true;
       const matchSurau = filterKemudahan.surau ? t.kemudahan.surau : true;
 
-      return matchSearch && matchDaerah && matchJenis && matchPBT && matchTandas && matchPlayground && matchParking && matchSurau;
+      const scoreRule = SCORE_FILTERS.find(f => f.value === scoreFilter);
+      const matchScore = !scoreFilter || (t.quality ? scoreRule.test(t.quality.score) : false);
+
+      return matchSearch && matchDaerah && matchJenis && matchPBT && matchTandas && matchPlayground && matchParking && matchSurau && matchScore;
+    }).sort((a, b) => {
+      if (!scoreSort) return 0;
+      // Rekod tanpa skor (di luar bidang kuasa) sentiasa di bawah.
+      if (!a.quality || !b.quality) return (a.quality ? 0 : 1) - (b.quality ? 0 : 1);
+      return scoreSort === 'asc' ? a.quality.score - b.quality.score : b.quality.score - a.quality.score;
     });
-  }, [tamanList, searchQuery, filterDaerah, filterJenis, filterPBT, filterKemudahan, currentUser]);
+  }, [tamanList, searchQuery, filterDaerah, filterJenis, filterPBT, filterKemudahan, scoreFilter, scoreSort]);
 
   if (!currentUser) {
     if (authMode === 'register') {
@@ -1479,9 +1523,22 @@ export default function SistemPengurusanTaman() {
       return <ResendVerificationPage onBack={() => setAuthMode('login')} />;
     }
 
+    const handleLogin = (user) => {
+      setSessionNotice('');
+      setLoading(true);
+      setActiveTab('senarai');
+      setCurrentUser(user);
+    };
+
     return (
       <LoginPage
-        onLogin={setCurrentUser}
+        notice={sessionNotice}
+        onLogin={handleLogin}
+        onGuest={() => {
+          const guest = { username: 'pelawat', role: 'GUEST', displayName: 'Pelawat' };
+          sessionStorage.setItem('etaman_user', JSON.stringify(guest));
+          handleLogin(guest);
+        }}
         onSwitchToRegister={() => setAuthMode('register')}
         onSwitchToForgot={() => setAuthMode('forgot')}
         onSwitchToVerify={() => setAuthMode('verify')}
@@ -1491,10 +1548,18 @@ export default function SistemPengurusanTaman() {
   }
 
   const isAdmin = currentUser.role === 'JLNJ_ADMIN';
-  const isPBT = currentUser.role === 'PBT';
+  const isGuest = currentUser.role === 'GUEST';
+  const canEdit = !isGuest && Boolean(getToken());
+  const manageable = filteredTaman.filter(t => t.can_manage);
+  const incompleteCount = tamanList.filter(t => t.quality && !t.quality.is_complete).length;
 
   const handleLogout = () => {
+    setToken(null);
     sessionStorage.removeItem('etaman_user');
+    setSelectedIds([]);
+    setScoreFilter('');
+    setScoreSort('');
+    setTamanList([]);
     setCurrentUser(null);
   };
 
@@ -1535,8 +1600,9 @@ export default function SistemPengurusanTaman() {
         office: profileFormData.office || currentUser.office
       };
       
-      if (profileFormData.password && profileFormData.password.length >= 6) {
-        updatedUser.password = profileFormData.password;
+      if (profileFormData.password && profileFormData.password.length >= 6 && getToken()) {
+        const result = await apiJson('/api/auth/change-password/', { method: 'POST', json: { password: profileFormData.password } });
+        setToken(result.token);
       }
       
       sessionStorage.setItem('etaman_user', JSON.stringify(updatedUser));
@@ -1546,7 +1612,7 @@ export default function SistemPengurusanTaman() {
       setShowProfileModal(false);
     } catch (error) {
       console.error('Error saving profile:', error);
-      alert('Ralat semasa mengemaskini profil.');
+      alert(`Ralat semasa mengemaskini profil: ${error.message}`);
     }
   };
 
@@ -1575,12 +1641,20 @@ export default function SistemPengurusanTaman() {
           >
             <List className="w-4 h-4" /> <span>Senarai Taman</span>
           </button>
-          <button 
+          <button
+            onClick={() => setActiveTab('peta')}
+            className={`w-full flex items-center space-x-3 px-4 py-3 text-sm transition-colors ${activeTab === 'peta' ? 'bg-blue-900/30 text-blue-100 border-l-2 border-blue-500' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'}`}
+          >
+            <MapPinned className="w-4 h-4" /> <span>Peta Taman</span>
+          </button>
+          {!isGuest && (
+          <button
             onClick={() => setActiveTab('laporan')}
             className={`w-full flex items-center space-x-3 px-4 py-3 text-sm transition-colors ${activeTab === 'laporan' ? 'bg-blue-900/30 text-blue-100 border-l-2 border-blue-500' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'}`}
           >
             <BarChart3 className="w-4 h-4" /> <span>Laporan & Analitik</span>
           </button>
+          )}
           {isAdmin && (
             <button
               onClick={() => setActiveTab('admin')}
@@ -1594,6 +1668,7 @@ export default function SistemPengurusanTaman() {
         <div className="p-4 border-t border-slate-800 space-y-3">
           <button
             onClick={handleOpenProfileModal}
+            disabled={isGuest}
             className="w-full flex items-center gap-3 p-2 hover:bg-slate-800/50 transition-colors rounded group"
           >
             <div className={`w-8 h-8 flex items-center justify-center flex-shrink-0 ${isAdmin ? 'bg-blue-600' : 'bg-slate-600'}`}>
@@ -1601,14 +1676,14 @@ export default function SistemPengurusanTaman() {
             </div>
             <div className="min-w-0 text-left">
               <p className="text-xs font-semibold text-slate-200 truncate group-hover:text-blue-100">{currentUser.displayName}</p>
-              <p className="text-[10px] text-slate-500 group-hover:text-slate-400">{isAdmin ? 'Admin JLNJ' : 'Pegawai PBT'}</p>
+              <p className="text-[10px] text-slate-500 group-hover:text-slate-400">{isAdmin ? 'Admin JLNJ' : isGuest ? 'Akses Awam' : 'Pegawai PBT'}</p>
             </div>
           </button>
           <button
             onClick={handleLogout}
             className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs text-slate-400 hover:text-red-400 hover:bg-red-900/20 border border-slate-700 hover:border-red-800 transition-colors"
           >
-            <LogOut className="w-3.5 h-3.5" /> Log Keluar
+            {isGuest ? <><LogIn className="w-3.5 h-3.5" /> Log Masuk</> : <><LogOut className="w-3.5 h-3.5" /> Log Keluar</>}
           </button>
           <p className="text-[10px] text-slate-600 text-center">HAK CIPTA © 2026<br/>JABATAN PERANCANGAN BANDAR</p>
         </div>
@@ -1618,7 +1693,7 @@ export default function SistemPengurusanTaman() {
       <main className="flex-1 md:ml-64 h-screen md:h-screen p-6 md:p-10 overflow-y-auto">
         
         {/* Loading State */}
-        {loading && (
+        {loading && activeTab !== 'peta' && (
           <div className="flex items-center justify-center h-64">
             <div className="text-center">
               <Loader2 className="w-6 h-6 text-blue-700 animate-spin mx-auto mb-3" />
@@ -1633,10 +1708,11 @@ export default function SistemPengurusanTaman() {
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-6 border-b border-slate-200">
               <div>
                 <h2 className="text-xl font-semibold text-slate-900 tracking-tight">SENARAI TAMAN</h2>
-                <p className="text-sm text-slate-500 mt-1">Pengurusan rekod taman rekreasi dan awam</p>
+                <p className="text-sm text-slate-500 mt-1">{isGuest ? 'Carian rekod taman rekreasi dan awam' : 'Pengurusan rekod taman rekreasi dan awam'}</p>
               </div>
+              {canEdit && (
               <div className="flex flex-wrap gap-3">
-                <button onClick={() => { setEditingId(null); setViewingTaman(null); setActiveTab('borang'); }} className="flex items-center space-x-2 bg-blue-700 text-white px-4 py-2 text-sm font-medium hover:bg-blue-800 transition-colors">
+                <button onClick={() => { setEditingId(null); setFormSection(null); setActiveTab('borang'); }} className="flex items-center space-x-2 bg-blue-700 text-white px-4 py-2 text-sm font-medium hover:bg-blue-800 transition-colors">
                   <Plus className="w-4 h-4" /> <span>Tambah Rekod</span>
                 </button>
                 <button onClick={() => document.getElementById('import-file-input').click()} className="flex items-center space-x-2 bg-slate-700 text-white px-4 py-2 text-sm font-medium hover:bg-slate-800 transition-colors">
@@ -1653,7 +1729,14 @@ export default function SistemPengurusanTaman() {
                   <Download className="w-4 h-4" /> <span>Eksport</span>
                 </button>
               </div>
+              )}
             </div>
+
+            {!isGuest && !canEdit && (
+              <p role="status" className="border border-orange-300 bg-orange-50 text-orange-900 px-4 py-3 text-sm">
+                Akaun ini belum diberi kuasa pengurusan. Paparan sahaja. Sila hubungi Pentadbir JLNJ.
+              </p>
+            )}
 
             {/* Ruangan Tapisan (Filter) */}
             <div className="bg-white p-5 border border-slate-200 space-y-4">
@@ -1694,6 +1777,30 @@ export default function SistemPengurusanTaman() {
                 </select>
               </div>
 
+              {canEdit && (
+                <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-100">
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-500 uppercase tracking-wider">
+                    Kelengkapan:
+                    <select value={scoreFilter} onChange={(e) => setScoreFilter(e.target.value)} className="px-3 py-1.5 border border-slate-300 text-sm normal-case bg-white text-slate-700">
+                      {SCORE_FILTERS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-medium text-slate-500 uppercase tracking-wider">
+                    Susun:
+                    <select value={scoreSort} onChange={(e) => setScoreSort(e.target.value)} className="px-3 py-1.5 border border-slate-300 text-sm normal-case bg-white text-slate-700">
+                      <option value="">Nama (A–Z)</option>
+                      <option value="asc">Skor: rendah ke tinggi</option>
+                      <option value="desc">Skor: tinggi ke rendah</option>
+                    </select>
+                  </label>
+                  {incompleteCount > 0 && (
+                    <button type="button" onClick={() => setScoreFilter('incomplete')} className="text-xs font-medium text-orange-800 border border-orange-300 bg-orange-50 px-3 py-1.5 hover:bg-orange-100">
+                      {incompleteCount} profil tidak lengkap
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Tapisan Kemudahan */}
               <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-100">
                 <span className="text-xs font-medium text-slate-500 uppercase tracking-wider flex items-center"><Filter className="w-3 h-3 mr-1"/> Kemudahan:</span>
@@ -1708,11 +1815,12 @@ export default function SistemPengurusanTaman() {
                     <span className="text-slate-600">{KEMUDAHAN_LABELS[key]}</span>
                   </label>
                 ))}
-                {(searchQuery || filterDaerah || filterJenis || filterPBT || Object.values(filterKemudahan).some(Boolean)) && (
+                {(searchQuery || filterDaerah || filterJenis || filterPBT || scoreFilter || scoreSort || Object.values(filterKemudahan).some(Boolean)) && (
                   <button 
                     onClick={() => {
                       setSearchQuery(''); setFilterDaerah(''); setFilterJenis(''); setFilterPBT('');
                       setFilterKemudahan({tandas: false, playground: false, parking: false, surau: false});
+                      setScoreFilter(''); setScoreSort('');
                     }}
                     className="text-xs text-blue-600 hover:text-blue-800 font-medium ml-auto"
                   >
@@ -1750,34 +1858,48 @@ export default function SistemPengurusanTaman() {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-100 text-slate-600 text-xs uppercase tracking-wider border-b border-slate-200">
+                      {canEdit && (
                       <th className="p-4 w-10">
                         <input
                           type="checkbox"
-                          checked={filteredTaman.length > 0 && filteredTaman.every(t => selectedIds.includes(t.id))}
-                          onChange={() => toggleSelectAll(filteredTaman)}
+                          checked={manageable.length > 0 && manageable.every(t => selectedIds.includes(t.id))}
+                          onChange={() => toggleSelectAll(manageable)}
                           className="w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500"
                           title="Pilih Semua"
+                          aria-label="Pilih semua rekod yang boleh diurus"
                         />
                       </th>
+                      )}
                       <th className="p-4 font-semibold">Nama Taman</th>
                       <th className="p-4 font-semibold">PBT</th>
                       <th className="p-4 font-semibold">Daerah</th>
                       <th className="p-4 font-semibold">Jenis</th>
                       <th className="p-4 font-semibold text-center">Kemudahan</th>
+                      {canEdit && (
+                        <th className="p-4 font-semibold" aria-sort={scoreSort === 'asc' ? 'ascending' : scoreSort === 'desc' ? 'descending' : 'none'}>
+                          <button type="button" onClick={() => setScoreSort(scoreSort === 'asc' ? 'desc' : 'asc')} className="flex items-center gap-1 uppercase tracking-wider font-semibold">
+                            Kelengkapan <ArrowUpDown className="w-3 h-3" />
+                          </button>
+                        </th>
+                      )}
                       <th className="p-4 font-semibold text-right">Tindakan</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredTaman.length > 0 ? filteredTaman.map((taman) => (
                       <tr key={taman.id} className={`hover:bg-slate-50 transition-colors ${selectedIds.includes(taman.id) ? 'bg-blue-50' : ''}`}>
+                        {canEdit && (
                         <td className="p-4">
                           <input
                             type="checkbox"
                             checked={selectedIds.includes(taman.id)}
                             onChange={() => toggleSelectOne(taman.id)}
-                            className="w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500"
+                            disabled={!taman.can_manage}
+                            aria-label={`Pilih ${taman.nama}`}
+                            className="w-4 h-4 text-blue-600 border-slate-300 focus:ring-blue-500 disabled:opacity-30"
                           />
                         </td>
+                        )}
                         <td className="p-4">
                           <div className="font-medium text-slate-900">{taman.nama}</div>
                           <div className="text-sm text-slate-500 truncate max-w-xs">{taman.lokasi}</div>
@@ -1801,17 +1923,28 @@ export default function SistemPengurusanTaman() {
                             {taman.kemudahan.surau && <Building2 className="w-4 h-4 text-blue-600" title={KEMUDAHAN_LABELS.surau} />}
                           </div>
                         </td>
+                        {canEdit && (
+                          <td className="p-4">
+                            {taman.quality ? (
+                              <div className="space-y-1">
+                                <span className={`inline-block border px-2 py-0.5 text-xs font-semibold ${scoreTone(taman.quality.score).badge}`}>{taman.quality.score}%</span>
+                                {!taman.quality.is_complete && <span className="block text-[11px] text-slate-600">Tidak lengkap</span>}
+                                {taman.quality.flags.some(f => f.code === 'area_mismatch') && <span className="block text-[11px] text-orange-800">Keluasan tidak sepadan</span>}
+                              </div>
+                            ) : <span className="text-slate-400 text-xs" title="Di luar bidang kuasa">-</span>}
+                          </td>
+                        )}
                         <td className="p-4 text-right">
                           <div className="flex justify-end gap-1">
                             <button onClick={() => handleViewProfil(taman)} className="p-2 text-blue-700 hover:bg-blue-50 transition" title="Lihat Profil">
                               <Eye className="w-4 h-4" />
                             </button>
-                            {(isAdmin || taman.PBT === currentUser.pbtCode) && (
+                            {taman.can_manage && (
                               <button onClick={() => handleEditTaman(taman)} className="p-2 text-slate-600 hover:bg-slate-100 transition" title="Kemaskini">
                                 <Edit className="w-4 h-4" />
                               </button>
                             )}
-                            {(isAdmin || taman.PBT === currentUser.pbtCode) && (
+                            {taman.can_manage && (
                               <button onClick={() => handleDeleteTaman(taman.id)} className="p-2 text-red-600 hover:bg-red-50 transition" title="Padam">
                                 <Trash2 className="w-4 h-4" />
                               </button>
@@ -1821,7 +1954,7 @@ export default function SistemPengurusanTaman() {
                       </tr>
                     )) : (
                       <tr>
-                        <td colSpan="7" className="p-8 text-center text-slate-500 text-sm">
+                        <td colSpan={canEdit ? 8 : 6} className="p-8 text-center text-slate-500 text-sm">
                           Tiada rekod dijumpai.
                         </td>
                       </tr>
@@ -1834,12 +1967,16 @@ export default function SistemPengurusanTaman() {
         )}
 
         {/* MODUL 1 & 2: BORANG TAMBAH / KEMASKINI */}
-        {!loading && activeTab === 'borang' && (
-          <BorangTaman 
-            tamanSediaAda={viewingTaman} 
-            onSave={handleSaveTaman} 
-            onCancel={() => setActiveTab('senarai')}
+        {!loading && activeTab === 'borang' && canEdit && (
+          <BorangTamanLoader
+            key={editingId || 'baru'}
+            tamanId={editingId}
+            section={formSection}
+            user={currentUser}
             daerahList={masterDaerahList}
+            onSaved={handleFormSaved}
+            onRefresh={fetchTamanList}
+            onCancel={() => setActiveTab('senarai')}
           />
         )}
 
@@ -1858,14 +1995,25 @@ export default function SistemPengurusanTaman() {
 
         {/* MODUL 2: PROFIL TAMAN */}
         {!loading && activeTab === 'profil' && viewingTaman && (
-          <ProfilTaman taman={viewingTaman} onBack={() => setActiveTab('senarai')} />
+          <ProfilTaman
+            key={viewingTaman.id}
+            taman={viewingTaman}
+            onBack={() => setActiveTab(profileReturnTab)}
+            onEdit={handleEditTaman}
+            onChanged={fetchTamanList}
+          />
+        )}
+
+        {/* PARK-03: PETA TAMAN */}
+        {activeTab === 'peta' && (
+          <ParkMapExplorer filters={mapFilters} onFiltersChange={setMapFilters} onViewProfile={handleViewFromMap} />
         )}
 
         {/* MODUL 3: LAPORAN & STATISTIK */}
-        {!loading && activeTab === 'laporan' && (
+        {!loading && activeTab === 'laporan' && !isGuest && (
           <LaporanStatistik tamanList={tamanList} />
         )}
-        {!loading && activeTab === 'admin' && (
+        {!loading && activeTab === 'admin' && isAdmin && (
           <SystemAdmin onMasterDataChange={fetchMasterDaerah} staticUsers={USERS} showToast={showToast} />
         )}
 
@@ -2104,36 +2252,83 @@ export default function SistemPengurusanTaman() {
 // ==========================================
 // KOMPONEN: BORANG TAMAN (MODUL 1 & 2 & AI)
 // ==========================================
-function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
-  const [formData, setFormData] = useState(tamanSediaAda || {
-    nama: '', lokasi: '', daerah: '', keluasan: '', jenis: '', PBT: '',
-    latitude: '', longitude: '',
-    kemudahan: { tandas: false, playground: false, parking: false, surau: false },
-    deskripsi: ''
+function BorangTamanLoader({ tamanId, ...props }) {
+  const [state, setState] = useState({ taman: null, error: '' });
+
+  useEffect(() => {
+    if (!tamanId) return;
+    apiJson(`/api/taman/${tamanId}/`)
+      .then((result) => setState(result.data.can_manage
+        ? { taman: result.data, error: '' }
+        : { taman: null, error: 'Taman ini di luar bidang kuasa anda.' }))
+      .catch((e) => setState({ taman: null, error: e.message }));
+  }, [tamanId]);
+
+  if (tamanId && !state.taman) {
+    return state.error ? (
+      <div role="alert" className="max-w-4xl mx-auto border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+        {state.error} <button type="button" onClick={props.onCancel} className="underline font-medium">Kembali</button>
+      </div>
+    ) : (
+      <div className="flex items-center justify-center h-64 text-slate-500 text-sm gap-2"><Loader2 className="w-5 h-5 animate-spin text-blue-700" /> Memuatkan rekod</div>
+    );
+  }
+  return <BorangTaman tamanSediaAda={state.taman} {...props} />;
+}
+
+const withCurrent = (options, value) => (value && !options.includes(value) ? [value, ...options] : options);
+
+function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList = [], user, section }) {
+  const isOfficer = user.role === 'PBT';
+  const ownPBT = isOfficer && user.pbtCode ? SENARAI_PBT.find(p => p.code === user.pbtCode)?.fullName || user.pbtCode : null;
+  const ownDistrict = isOfficer && !user.pbtCode ? user.district : null;
+
+  const [formData, setFormData] = useState(() => {
+    const source = tamanSediaAda || {};
+    return {
+      nama: source.nama || '', lokasi: source.lokasi || '', daerah: source.daerah || ownDistrict || '',
+      keluasan: source.keluasan || '', jenis: source.jenis || '', PBT: tamanSediaAda ? source.PBT || '' : ownPBT || '',
+      latitude: source.latitude || '', longitude: source.longitude || '',
+      kemudahan: source.kemudahan || { tandas: false, playground: false, parking: false, surau: false },
+      deskripsi: source.deskripsi || ''
+    };
   });
+  const [facilityRows, setFacilityRows] = useState(() => rowsFromRecords(tamanSediaAda?.facility_records));
+  const savedBoundary = tamanSediaAda?.boundary_geojson || null;
+  const [boundary, setBoundary] = useState({ value: savedBoundary, zoom: tamanSediaAda?.zoom_level || null, changed: false });
+  const [errors, setErrors] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [drawingBoundary, setDrawingBoundary] = useState(false);
+  const [newTamanId, setNewTamanId] = useState(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [previewUrls, setPreviewUrls] = useState([]);
   const [uploadedImages, setUploadedImages] = useState(tamanSediaAda?.images || []);
   const [selectedMainCover, setSelectedMainCover] = useState(null);
   const [showMainCoverSelection, setShowMainCoverSelection] = useState(false);
+  const errorRef = useRef(null);
+
+  // Pautan "betulkan" daripada panel kelengkapan.
+  useEffect(() => {
+    if (!section) return undefined;
+    const id = section === 'record' ? 'form-basic' : `form-${section}`;
+    const timer = setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+    return () => clearTimeout(timer);
+  }, [section]);
+
+  useEffect(() => {
+    if (errors.length) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [errors]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleCheckbox = (e) => {
-    const { name, checked } = e.target;
-    setFormData(prev => ({
-      ...prev, kemudahan: { ...prev.kemudahan, [name]: checked }
-    }));
-  };
-
   const handleFileSelect = (e) => {
     const files = Array.from(e.target.files);
     setSelectedFiles(prev => [...prev, ...files]);
-    
+
     // Create preview URLs
     const newPreviews = files.map(file => URL.createObjectURL(file));
     setPreviewUrls(prev => [...prev, ...newPreviews]);
@@ -2145,19 +2340,23 @@ function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
   };
 
   const removeUploadedImage = async (imageId) => {
-    if (tamanSediaAda) {
-      try {
-        const response = await fetch(apiUrl(`/api/taman/${tamanSediaAda.id}/image/${imageId}/delete/`), {
-          method: 'DELETE'
-        });
-        const result = await response.json();
-        if (result.success) {
-          setUploadedImages(uploadedImages.filter(img => img.id !== imageId));
-        }
-      } catch (error) {
-        console.error('Error deleting image:', error);
-        alert('Ralat semasa memadam gambar');
-      }
+    try {
+      await apiJson(`/api/taman/${tamanSediaAda.id}/image/${imageId}/delete/`, { method: 'DELETE' });
+      setUploadedImages(images => images.filter(img => img.id !== imageId));
+      onRefresh();
+    } catch (error) {
+      console.error('Error deleting image:', error);
+      alert(`Ralat semasa memadam gambar: ${error.message}`);
+    }
+  };
+
+  const setExistingCover = async (imageId) => {
+    try {
+      const result = await apiJson(`/api/taman/${tamanSediaAda.id}/image/${imageId}/set-main-cover/`, { method: 'POST' });
+      setUploadedImages(result.data.images);
+      onRefresh();
+    } catch (error) {
+      alert(`Ralat semasa menetapkan gambar utama: ${error.message}`);
     }
   };
 
@@ -2192,100 +2391,56 @@ function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
     }
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    
-    // First save the taman data
+  const successMessage = tamanSediaAda ? 'Rekod taman telah berjaya dikemaskini' : 'Rekod taman baharu telah berjaya ditambah';
+
+  const uploadImages = async (tamanId, mainCoverIndex) => {
     try {
-      const tamanId = tamanSediaAda?.id;
-      if (tamanId) {
-        // Update existing taman
-        const response = await fetch(apiUrl(`/api/taman/${tamanId}/update/`), {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(formData)
-        });
-        const result = await response.json();
-        if (result.success && selectedFiles.length > 0) {
-          // Upload new images if any, then call onSave
-          await uploadImages(tamanId, null);
-          onSave(formData);
-        } else if (result.success) {
-          onSave(formData);
-        }
-      } else {
-        // Create new taman
-        const response = await fetch(apiUrl('/api/taman/create/'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(formData)
-        });
-        const result = await response.json();
-        if (result.success) {
-          const newTamanId = result.id;
-          if (selectedFiles.length > 0) {
-            // For new taman with images, determine main cover
-            if (selectedFiles.length === 1) {
-              // Auto-set first and only image as main cover
-              await uploadImages(newTamanId, 0);
-            } else {
-              // Show selection dialog for multiple images
-              setShowMainCoverSelection(true);
-              // Store data for later processing
-              window.pendingUploadData = { tamanId: newTamanId };
-            }
-          } else {
-            onSave(formData);
-          }
-        }
-      }
+      const body = new FormData();
+      selectedFiles.forEach(file => body.append('images', file));
+      const result = await apiJson(`/api/taman/${tamanId}/upload-image/`, { method: 'POST', body });
+      const mainImage = mainCoverIndex === null ? null : result.images[mainCoverIndex];
+      if (mainImage) await apiJson(`/api/taman/${tamanId}/image/${mainImage.id}/set-main-cover/`, { method: 'POST' });
     } catch (error) {
-      console.error('Error in handleSubmit:', error);
-      alert('Ralat semasa menyimpan data');
+      console.error('Error uploading images:', error);
+      alert(`Rekod disimpan, tetapi ralat semasa memuat naik gambar: ${error.message}`);
     }
   };
 
-  const uploadImages = async (tamanId, mainCoverIndex) => {
-    if (selectedFiles.length === 0) return;
-
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const formErrors = validateFacilityRows(facilityRows);
+    // Saving mid-draw would silently remove the existing boundary.
+    if (drawingBoundary) formErrors.push('Lukisan sempadan belum selesai. Klik titik pertama untuk menutup poligon, atau tekan "Set Semula" untuk membatalkan.');
+    if (formErrors.length) {
+      setErrors(formErrors);
+      return;
+    }
+    setErrors([]);
+    setSaving(true);
+    const payload = {
+      ...formData,
+      facility_records: rowsToPayload(facilityRows),
+      ...(boundary.changed ? { boundary_geojson: boundary.value, zoom_level: boundary.zoom } : {})
+    };
+    const tamanId = tamanSediaAda?.id;
     try {
-      const formDataFile = new FormData();
-      selectedFiles.forEach(file => {
-        formDataFile.append('images', file);
-      });
-
-      const response = await fetch(apiUrl(`/api/taman/${tamanId}/upload-image/`), {
-        method: 'POST',
-        body: formDataFile
-      });
-      const result = await response.json();
-      if (result.success) {
-        // If auto main cover is needed (index provided and only 1 image)
-        if (mainCoverIndex !== null && result.images && result.images.length > mainCoverIndex) {
-          const mainImage = result.images[mainCoverIndex];
-          try {
-            const setCoverResponse = await fetch(apiUrl(`/api/taman/${tamanId}/image/${mainImage.id}/set-main-cover/`), {
-              method: 'POST'
-            });
-            const setCoverResult = await setCoverResponse.json();
-            if (setCoverResult.success) {
-              // Don't call onSave here - taman is already created!
-              // Just refresh and go back to senarai
-              window.location.reload();
-            }
-          } catch (error) {
-            console.error('Error setting main cover:', error);
-            window.location.reload();
-          }
-        } else {
-          // Don't call onSave here - taman is already created!
-          // Just refresh and go back to senarai
-          window.location.reload();
-        }
+      const result = tamanId
+        ? await apiJson(`/api/taman/${tamanId}/update/`, { method: 'PUT', json: payload })
+        : await apiJson('/api/taman/create/', { method: 'POST', json: payload });
+      const savedId = tamanId || result.id;
+      if (!tamanId && selectedFiles.length > 1) {
+        // Show selection dialog for multiple images
+        setNewTamanId(savedId);
+        setShowMainCoverSelection(true);
+        return;
       }
+      // Auto-set first and only image of a new park as main cover
+      if (selectedFiles.length) await uploadImages(savedId, tamanId ? null : 0);
+      await onSaved(successMessage);
     } catch (error) {
-      console.error('Error uploading images:', error);
-      alert('Ralat semasa memuat naik gambar');
+      console.error('Error saving taman:', error);
+      setErrors([error.message]);
+      setSaving(false);
     }
   };
 
@@ -2294,14 +2449,9 @@ function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
       alert('Sila pilih gambar untuk dijadikan utama');
       return;
     }
-
-    const tamanId = window.pendingUploadData?.tamanId;
-    if (tamanId) {
-      await uploadImages(tamanId, selectedMainCover);
-      setShowMainCoverSelection(false);
-      setSelectedMainCover(null);
-      delete window.pendingUploadData;
-    }
+    setShowMainCoverSelection(false);
+    await uploadImages(newTamanId, selectedMainCover);
+    await onSaved(successMessage);
   };
 
   return (
@@ -2319,8 +2469,15 @@ function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
       </div>
 
       <form onSubmit={handleSubmit} className="bg-white p-6 md:p-8 border border-slate-200 space-y-8">
+        {errors.length > 0 && (
+          <div ref={errorRef} role="alert" className="flex items-start gap-3 border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+            <AlertCircle className="w-5 h-5 flex-shrink-0" />
+            <ul className="space-y-1">{errors.map((message) => <li key={message}>{message}</li>)}</ul>
+          </div>
+        )}
+
         {/* Seksyen Maklumat Asas */}
-        <div>
+        <div id="form-basic" className="scroll-mt-6">
           <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider mb-4 flex items-center">
             <MapPin className="w-4 h-4 mr-2 text-blue-600"/> Maklumat Asas
           </h3>
@@ -2335,30 +2492,31 @@ function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">Daerah <span className="text-red-500">*</span></label>
-              <select required name="daerah" value={formData.daerah} onChange={handleChange} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white">
+              <select required name="daerah" value={formData.daerah} onChange={handleChange} disabled={Boolean(ownDistrict)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
                 <option value="" disabled>Pilih Daerah</option>
-                {(daerahList.length ? daerahList : SENARAI_DAERAH).map(d => <option key={d} value={d}>{d}</option>)}
+                {withCurrent(daerahList.length ? daerahList : SENARAI_DAERAH, formData.daerah).map(d => <option key={d} value={d}>{d}</option>)}
               </select>
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">Keluasan (Ekar)</label>
-              <input type="number" step="0.01" name="keluasan" value={formData.keluasan} onChange={handleChange} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" placeholder="Cth: 15.5" />
+              <input type="number" step="0.01" min="0" name="keluasan" value={formData.keluasan} onChange={handleChange} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" placeholder="Cth: 15.5" />
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">Jenis Taman <span className="text-red-500">*</span></label>
               <select required name="jenis" value={formData.jenis} onChange={handleChange} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white">
                 <option value="" disabled>Pilih Taman</option>
-                {JENIS_TAMAN.map(j => <option key={j} value={j}>{j}</option>)}
+                {withCurrent(JENIS_TAMAN, formData.jenis).map(j => <option key={j} value={j}>{j}</option>)}
               </select>
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">PBT</label>
-              <select name="PBT" value={formData.PBT} onChange={handleChange} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white">
+              <select name="PBT" value={formData.PBT} onChange={handleChange} disabled={Boolean(ownPBT)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
                 <option value="">Pilih PBT</option>
+                {formData.PBT && !SENARAI_PBT.some(p => p.fullName === formData.PBT) && <option value={formData.PBT}>{formData.PBT}</option>}
                 {SENARAI_PBT.map(pbt => <option key={pbt.code} value={pbt.fullName}>{pbt.fullName}</option>)}
               </select>
             </div>
-            <div className="space-y-1">
+            <div id="form-coordinates" className="space-y-1 scroll-mt-6">
               <label className="text-sm font-medium text-slate-700">Latitud</label>
               <input type="number" step="any" name="latitude" value={formData.latitude || ''} onChange={handleChange} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500" placeholder="Cth: 1.4927" />
             </div>
@@ -2369,42 +2527,27 @@ function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
           </div>
         </div>
 
+        {/* PARK-04: Sempadan taman */}
+        <BoundaryEditor
+          parkId={tamanSediaAda?.id}
+          latitude={formData.latitude}
+          longitude={formData.longitude}
+          daerah={formData.daerah}
+          keluasan={formData.keluasan}
+          value={boundary.value}
+          savedBoundary={savedBoundary}
+          zoom={boundary.zoom}
+          onChange={(value, zoom) => setBoundary(prev => ({ value, zoom: zoom || prev.zoom, changed: JSON.stringify(value) !== JSON.stringify(savedBoundary) }))}
+          onPinMove={(latitude, longitude) => setFormData(prev => ({ ...prev, latitude, longitude }))}
+          onDrawingChange={setDrawingBoundary}
+        />
+
         {/* Seksyen Kemudahan (Modul 2) */}
-        <div className="pt-6 border-t border-slate-200">
-          <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider mb-4 flex items-center">
-            <Tent className="w-4 h-4 mr-2 text-blue-600"/> Kemudahan Sedia Ada
-          </h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <label className={`flex flex-col items-center justify-center p-4 border cursor-pointer transition-colors ${formData.kemudahan.tandas ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 hover:border-blue-300 bg-white'}`}>
-              <Toilet className="w-6 h-6 mb-2" />
-              <div className="flex items-center space-x-2">
-                <input type="checkbox" name="tandas" checked={formData.kemudahan.tandas} onChange={handleCheckbox} className="w-4 h-4 text-blue-600 focus:ring-blue-500" />
-                <span className="text-sm font-medium">Tandas</span>
-              </div>
-            </label>
-            <label className={`flex flex-col items-center justify-center p-4 border cursor-pointer transition-colors ${formData.kemudahan.playground ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 hover:border-blue-300 bg-white'}`}>
-              <PlayCircle className="w-6 h-6 mb-2" />
-              <div className="flex items-center space-x-2">
-                <input type="checkbox" name="playground" checked={formData.kemudahan.playground} onChange={handleCheckbox} className="w-4 h-4 text-blue-600 focus:ring-blue-500" />
-                <span className="text-sm font-medium">Taman Permainan</span>
-              </div>
-            </label>
-            <label className={`flex flex-col items-center justify-center p-4 border cursor-pointer transition-colors ${formData.kemudahan.parking ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 hover:border-blue-300 bg-white'}`}>
-              <ParkingSquare className="w-6 h-6 mb-2" />
-              <div className="flex items-center space-x-2">
-                <input type="checkbox" name="parking" checked={formData.kemudahan.parking} onChange={handleCheckbox} className="w-4 h-4 text-blue-600 focus:ring-blue-500" />
-                <span className="text-sm font-medium">Tempat Letak Kereta</span>
-              </div>
-            </label>
-            <label className={`flex flex-col items-center justify-center p-4 border cursor-pointer transition-colors ${formData.kemudahan.surau ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 hover:border-blue-300 bg-white'}`}>
-              <Building2 className="w-6 h-6 mb-2" />
-              <div className="flex items-center space-x-2">
-                <input type="checkbox" name="surau" checked={formData.kemudahan.surau} onChange={handleCheckbox} className="w-4 h-4 text-blue-600 focus:ring-blue-500" />
-                <span className="text-sm font-medium">Surau / Tempat Ibadat</span>
-              </div>
-            </label>
-          </div>
-        </div>
+        <FacilityManager
+          rows={facilityRows}
+          kemudahan={formData.kemudahan}
+          onChange={(rows, kemudahan) => { setFacilityRows(rows); setFormData(prev => ({ ...prev, kemudahan })); }}
+        />
 
         {/* Seksyen Deskripsi Taman dengan AI */}
         <div className="pt-6 border-t border-slate-200">
@@ -2424,7 +2567,7 @@ function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
         </div>
 
         {/* Seksyen Muat Naik Gambar */}
-        <div className="pt-6 border-t border-slate-200">
+        <div id="form-media" className="pt-6 border-t border-slate-200 scroll-mt-6">
           <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider mb-4 flex items-center">
             <Download className="w-4 h-4 mr-2 text-blue-600"/> Muat Naik Gambar Taman
           </h3>
@@ -2481,10 +2624,16 @@ function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
                         <CheckSquare className="w-8 h-8 text-white" />
                       </div>
                     )}
+                    {!img.is_main_cover && (
+                      <button type="button" onClick={() => setExistingCover(img.id)} className="absolute bottom-1 left-1 bg-white/95 border border-slate-300 px-2 py-0.5 text-[11px] text-slate-800 hover:bg-blue-50">
+                        Jadikan Utama
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => removeUploadedImage(img.id)}
-                      className="absolute top-1 right-1 bg-red-600 text-white p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                      aria-label="Padam gambar"
+                      className="absolute top-1 right-1 bg-red-600 text-white p-1 md:opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -2495,11 +2644,19 @@ function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
           )}
         </div>
 
+        {/* UC035: Dokumen rasmi */}
+        <div className="pt-6 border-t border-slate-200">
+          {tamanSediaAda
+            ? <DocumentSection tamanId={tamanSediaAda.id} manage onChanged={onRefresh} />
+            : <p id="form-documents" className="text-sm text-slate-500">Dokumen rasmi boleh dimuat naik selepas taman didaftarkan.</p>}
+        </div>
+
         <div className="pt-6 border-t border-slate-200 flex justify-end space-x-3">
           <button type="button" onClick={onCancel} className="px-6 py-2 border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors">
             Batal
           </button>
-          <button type="submit" className="px-6 py-2 bg-blue-700 text-white hover:bg-blue-800 transition-colors">
+          <button type="submit" disabled={saving} className="flex items-center gap-2 px-6 py-2 bg-blue-700 text-white hover:bg-blue-800 transition-colors disabled:bg-slate-400">
+            {saving && <Loader2 className="w-4 h-4 animate-spin" />}
             {tamanSediaAda ? 'Simpan Perubahan' : 'Daftar Taman'}
           </button>
         </div>
@@ -2535,9 +2692,9 @@ function BorangTaman({ tamanSediaAda, onSave, onCancel, daerahList = [] }) {
               <button
                 type="button"
                 onClick={() => {
+                  // Rekod sudah disimpan; keluar tanpa memuat naik gambar.
                   setShowMainCoverSelection(false);
-                  setSelectedMainCover(null);
-                  delete window.pendingUploadData;
+                  onSaved('Rekod taman disimpan tanpa gambar');
                 }}
                 className="px-6 py-2 border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors"
               >
@@ -2922,28 +3079,47 @@ function ImportTamanPreview({ importingTaman, setImportingTaman, onConfirm, onCa
 // ==========================================
 // KOMPONEN: PROFIL TAMAN (MODUL 2)
 // ==========================================
-function ProfilTaman({ taman, onBack }) {
+function ProfilTaman({ taman: summary, onBack, onEdit, onChanged }) {
   const [viewingImage, setViewingImage] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [version, setVersion] = useState(0);
+  const taman = detail || summary;
+
+  useEffect(() => {
+    apiJson(`/api/taman/${summary.id}/`)
+      .then((result) => { setDetail(result.data); setLoadError(''); })
+      .catch((e) => setLoadError(e.message));
+  }, [summary.id, version]);
+
+  const refresh = () => {
+    setVersion((v) => v + 1);
+    onChanged();
+  };
 
   const setMainCover = async (imageId) => {
     try {
-      const response = await fetch(apiUrl(`/api/taman/${taman.id}/image/${imageId}/set-main-cover/`), {
-        method: 'POST'
-      });
-      const result = await response.json();
-      if (result.success) {
-        window.location.reload();
-      }
+      await apiJson(`/api/taman/${taman.id}/image/${imageId}/set-main-cover/`, { method: 'POST' });
+      refresh();
     } catch (error) {
       console.error('Error setting main cover:', error);
+      alert(`Gagal menetapkan gambar utama: ${error.message}`);
     }
   };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      <button onClick={onBack} className="text-blue-700 hover:text-blue-900 font-medium flex items-center mb-4 text-sm">
-        <ArrowLeft className="w-4 h-4 mr-1"/> Kembali
-      </button>
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <button onClick={onBack} className="text-blue-700 hover:text-blue-900 font-medium flex items-center text-sm">
+          <ArrowLeft className="w-4 h-4 mr-1"/> Kembali
+        </button>
+        {taman.can_manage && (
+          <button onClick={() => onEdit(taman)} className="flex items-center gap-2 border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+            <Edit className="w-4 h-4" /> Kemaskini
+          </button>
+        )}
+      </div>
+      {loadError && <p role="alert" className="border border-red-300 bg-red-50 p-3 text-sm text-red-800">Maklumat terkini gagal dimuatkan: {loadError}</p>}
 
       <div className="bg-white border border-slate-200 overflow-hidden">
         {/* Header Profil */}
@@ -2960,7 +3136,10 @@ function ProfilTaman({ taman, onBack }) {
           </div>
         </div>
 
-        <div className="p-8 space-y-8">
+        <div className="p-4 md:p-8 space-y-8">
+          {/* PARK-01: Kelengkapan profil (pegawai berkuasa sahaja) */}
+          {taman.quality && <CompletenessPanel quality={taman.quality} onFix={(section) => onEdit(taman, section)} />}
+
           {/* Gambar Taman */}
           {taman.images && taman.images.length > 0 && (
             <div>
@@ -2996,7 +3175,7 @@ function ProfilTaman({ taman, onBack }) {
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
+          <div className="space-y-10">
             {/* Maklumat Lengkap */}
             <div className="space-y-6">
               <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-2">Maklumat Terperinci</h3>
@@ -3029,30 +3208,7 @@ function ProfilTaman({ taman, onBack }) {
             </div>
 
             {/* Status Kemudahan */}
-            <div className="space-y-6">
-              <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-2">Status Kemudahan</h3>
-              <ul className="space-y-3">
-                {[
-                  { key: 'tandas', icon: Toilet, label: 'Tandas' },
-                  { key: 'playground', icon: PlayCircle, label: 'Taman Permainan' },
-                  { key: 'parking', icon: ParkingSquare, label: 'Tempat Letak Kereta' },
-                  { key: 'surau', icon: Building2, label: 'Surau / Tempat Ibadat' }
-                ]
-                  .sort((a, b) => (taman.kemudahan[b.key] ? 1 : 0) - (taman.kemudahan[a.key] ? 1 : 0))
-                  .map(({ key, icon: Icon, label }) => {
-                    const isAvailable = taman.kemudahan[key];
-                    return (
-                      <li key={key} className={`flex items-center justify-between p-3 border ${isAvailable ? 'bg-slate-50 border-slate-200' : 'bg-white border-slate-200'}`}>
-                        <div className={`flex items-center space-x-3 ${isAvailable ? 'text-slate-700' : 'text-slate-400'}`}>
-                          <Icon className={`w-5 h-5 ${isAvailable ? 'text-blue-600' : 'text-slate-400'}`} />
-                          <span className="font-medium text-sm">{label}</span>
-                        </div>
-                        {isAvailable ? <CheckSquare className="text-blue-600 w-5 h-5" /> : <XSquare className="text-slate-400 w-5 h-5" />}
-                      </li>
-                    );
-                  })}
-              </ul>
-            </div>
+            <FacilityOverview taman={taman} />
           </div>
 
           {/* Lokasi Peta */}
@@ -3060,35 +3216,12 @@ function ProfilTaman({ taman, onBack }) {
             <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-2 flex items-center">
               <MapPin className="w-4 h-4 mr-2 text-blue-600" /> Lokasi Peta
             </h3>
-            {taman.latitude && taman.longitude ? (
-              <div className="space-y-3">
-                <div className="border border-slate-200 overflow-hidden">
-                  <iframe
-                    title={`Peta ${taman.nama}`}
-                    src={`https://maps.google.com/maps?q=${taman.latitude},${taman.longitude}&z=16&output=embed`}
-                    width="100%"
-                    height="350"
-                    style={{ border: 0 }}
-                    loading="lazy"
-                    referrerPolicy="no-referrer-when-downgrade"
-                  ></iframe>
-                </div>
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${taman.latitude},${taman.longitude}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 text-sm text-blue-600 hover:text-blue-800 font-medium"
-                >
-                  <MapPin className="w-4 h-4" /> Buka di Google Maps
-                </a>
-              </div>
-            ) : (
-              <div className="bg-slate-50 border border-slate-200 p-8 text-center">
-                <MapPin className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm text-slate-500">Koordinat lokasi belum dimasukkan untuk taman ini.</p>
-              </div>
-            )}
+            <ParkLocationMap taman={taman} />
+            {taman.quality && taman.has_boundary && <AreaVerification verification={taman.quality.area_verification} />}
           </div>
+
+          {/* UC034: Dokumen */}
+          <DocumentSection tamanId={taman.id} />
         </div>
       </div>
 
@@ -3099,7 +3232,7 @@ function ProfilTaman({ taman, onBack }) {
           <div className="absolute top-0 left-0 right-0 z-10 flex items-center justify-between px-6 py-4">
             {/* Badge/Tombol Kiri */}
             <div>
-              {!viewingImage.is_main_cover ? (
+              {!viewingImage.is_main_cover ? taman.can_manage && (
                 <button
                   onClick={() => {
                     setMainCover(viewingImage.id);

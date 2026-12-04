@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const backendTarget = process.env.VITE_API_BASE_URL || 'http://localhost:8000'
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
@@ -26,9 +28,14 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: process.env.VITE_API_BASE_URL || 'http://localhost:8000',
+        target: backendTarget,
         changeOrigin: true,
         rewrite: (path) => path
+      },
+      // Park images are returned as relative /media/ URLs (proxied by Nginx in production).
+      '/media': {
+        target: backendTarget,
+        changeOrigin: true
       }
     }
   }
