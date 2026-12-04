@@ -1,9 +1,11 @@
 import csv
 
 from django.db.models import Count, Q, Sum
+from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 
+from .authz import can_manage_park, jurisdiction_allows
 from .forms import TamanForm
 from .models import Taman
 
@@ -82,8 +84,12 @@ def dashboard(request):
 		if post_edit_id.isdigit():
 			post_instance = Taman.objects.filter(id=int(post_edit_id)).first()
 
+		if post_instance and not can_manage_park(request.user, post_instance):
+			raise PermissionDenied
 		form = TamanForm(request.POST, instance=post_instance)
 		if form.is_valid():
+			if not jurisdiction_allows(request.user, form.cleaned_data['pbt'], form.cleaned_data['daerah']):
+				raise PermissionDenied
 			form.save()
 			return redirect('/?tab=senarai')
 	else:
@@ -129,6 +135,8 @@ def profil_taman(request, pk):
 def delete_taman(request, pk):
 	taman = get_object_or_404(Taman, pk=pk)
 	if request.method == 'POST':
+		if not can_manage_park(request.user, taman):
+			raise PermissionDenied
 		taman.delete()
 	return redirect('/?tab=senarai')
 

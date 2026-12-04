@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
+import json
 import os
 from pathlib import Path
 
@@ -160,3 +161,36 @@ if os.getenv('CORS_ALLOWED_ORIGINS'):
 CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if origin.strip()]
 
 MEDIA_ROOT = BASE_DIR / 'media'
+
+
+# --- Park Profile and Mapping Subsystem ---
+
+# Profile completeness weights (PARK-01). Must total 100.
+# Override with a JSON object in the PARK_COMPLETENESS_WEIGHTS environment variable.
+PARK_COMPLETENESS_WEIGHTS = {
+    'basic_info': 30,
+    'coordinates': 20,
+    'cover_photo': 15,
+    'documents': 10,
+    'facilities': 15,
+    'freshness': 10,
+    'boundary_verification': 0,  # give it a weight only if boundary checks should count
+}
+if os.getenv('PARK_COMPLETENESS_WEIGHTS'):
+    PARK_COMPLETENESS_WEIGHTS = json.loads(os.getenv('PARK_COMPLETENESS_WEIGHTS'))
+
+PARK_REQUIRED_FIELDS = ['nama', 'jenis', 'daerah', 'pbt', 'keluasan', 'lokasi', 'deskripsi']
+PARK_FRESHNESS_MONTHS = int(os.getenv('PARK_FRESHNESS_MONTHS', '12'))
+# Share of the facility weight earned when only ADP1 yes/no availability is recorded.
+PARK_LEGACY_FACILITY_CREDIT = float(os.getenv('PARK_LEGACY_FACILITY_CREDIT', '0.5'))
+# Coordinates outside this box (min_lat, max_lat, min_lng, max_lng) are not valid Johor locations.
+PARK_COORDINATE_BOUNDS = (1.1, 2.95, 102.4, 104.7)
+# Allowed difference between drawn boundary area and recorded land area (PARK-04).
+PARK_AREA_TOLERANCE_PERCENT = float(os.getenv('PARK_AREA_TOLERANCE_PERCENT', '10'))
+
+# Official park documents are stored outside MEDIA_ROOT and served only after a permission check.
+PRIVATE_DOCUMENT_ROOT = Path(os.getenv('PRIVATE_DOCUMENT_ROOT', BASE_DIR / 'private_media'))
+PARK_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024
+
+# Lifetime of API login tokens, in seconds.
+AUTH_TOKEN_MAX_AGE = int(os.getenv('AUTH_TOKEN_MAX_AGE', str(12 * 60 * 60)))

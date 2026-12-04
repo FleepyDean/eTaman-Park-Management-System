@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.utils.html import format_html
 
-from .models import Taman, TamanImage
+from .models import ParkFacility, Taman, TamanDocument, TamanImage
 
 
 @admin.register(Taman)
@@ -35,3 +35,17 @@ class TamanImageAdmin(admin.ModelAdmin):
 			)
 		return "No image"
 	image_preview.short_description = "Preview"
+
+
+@admin.register(ParkFacility)
+class ParkFacilityAdmin(admin.ModelAdmin):
+	list_display = ('id', 'taman', 'facility_type', 'quantity', 'condition', 'last_inspected')
+	list_filter = ('condition', 'facility_type')
+	search_fields = ('taman__nama', 'remarks')
+
+
+@admin.register(TamanDocument)
+class TamanDocumentAdmin(admin.ModelAdmin):
+	list_display = ('id', 'taman', 'title', 'is_public', 'uploaded_at')
+	list_filter = ('is_public',)
+	search_fields = ('taman__nama', 'title')

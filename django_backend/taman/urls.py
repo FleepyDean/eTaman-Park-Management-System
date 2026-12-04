@@ -1,6 +1,6 @@
 from django.urls import path
 from . import admin_api
-from . import views, api
+from . import views, api, auth_api, park_api
 
 urlpatterns = [
     path('', views.dashboard, name='dashboard'),
@@ -19,6 +19,30 @@ urlpatterns = [
     path('api/taman/<int:pk>/upload-image/', api.api_upload_image, name='api_upload_image'),
     path('api/taman/<int:pk>/image/<int:image_id>/delete/', api.api_delete_image, name='api_delete_image'),
     path('api/taman/<int:pk>/image/<int:image_id>/set-main-cover/', api.api_set_main_cover, name='api_set_main_cover'),
+
+    # Authentication
+    path('api/auth/login/', auth_api.api_login, name='api_login'),
+    path('api/auth/me/', auth_api.api_me, name='api_me'),
+    path('api/auth/change-password/', auth_api.api_change_password, name='api_change_password'),
+
+    # Facility quantity and condition (PARK-02)
+    path('api/taman/<int:pk>/facilities/', park_api.api_park_facilities, name='api_park_facilities'),
+    path('api/taman/<int:pk>/facilities/<int:record_id>/', park_api.api_park_facility_item, name='api_park_facility_item'),
+    path('api/facilities/aggregate/', park_api.api_facility_aggregate, name='api_facility_aggregate'),
+
+    # Profile completeness (PARK-01)
+    path('api/taman/<int:pk>/quality/', park_api.api_park_quality, name='api_park_quality'),
+
+    # Map explorer and boundaries (PARK-03, PARK-04)
+    path('api/map/parks/', park_api.api_map_parks, name='api_map_parks'),
+    path('api/map/filters/', park_api.api_map_filters, name='api_map_filters'),
+    path('api/boundary/validate/', park_api.api_validate_boundary, name='api_validate_boundary'),
+    path('api/taman/<int:pk>/boundary/', park_api.api_park_boundary, name='api_park_boundary'),
+
+    # Official documents (UC035)
+    path('api/taman/<int:pk>/documents/', park_api.api_park_documents, name='api_park_documents'),
+    path('api/taman/<int:pk>/documents/<int:document_id>/delete/', park_api.api_delete_document, name='api_delete_document'),
+    path('api/taman/<int:pk>/documents/<int:document_id>/download/', park_api.api_download_document, name='api_download_document'),
 
 # Master Data (Daerah)
     path('api/master/daerah/', admin_api.daerah_list, name='daerah_list'),
