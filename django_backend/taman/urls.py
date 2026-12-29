@@ -69,4 +69,16 @@ urlpatterns = [
 
     # Audit Logs (For System Admin)
     path('api/admin/audit-logs/', admin_api.audit_log_list, name='audit_log_list'),
+
+# =====================================================================
+# VIS-01 + VIS-03 — ADD TO django_backend/taman/urls.py
+# Insert RIGHT BEFORE the last line "]" (after the audit-logs route).
+# =====================================================================
+
+    # Visualization and Analytics subsystem (VIS-01, VIS-03)
+    path('api/dashboard-layout/', api.api_dashboard_layout, name='api_dashboard_layout'),
+    path('api/dashboard-layout/save/', api.api_dashboard_layout_save, name='api_dashboard_layout_save'),
+    path('api/filter-presets/', api.api_filter_presets, name='api_filter_presets'),
+    path('api/filter-presets/<int:pk>/delete/', api.api_filter_preset_delete, name='api_filter_preset_delete'),
+
 ]

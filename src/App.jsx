@@ -18,6 +18,9 @@ import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import SystemAdmin from './SystemAdmin';
 import { apiFetch, apiJson, apiUrl, getToken, setToken, SESSION_EXPIRED_EVENT } from './api';
+import ConditionPanel from './analytics/ConditionPanel';
+import DashboardWidgets from './analytics/DashboardWidgets';
+import FilterPresets from './analytics/FilterPresets';
 import CompletenessPanel from './park/CompletenessPanel';
 import DocumentSection from './park/DocumentSection';
 import FacilityManager from './park/FacilityManager';
@@ -1134,6 +1137,15 @@ export default function SistemPengurusanTaman() {
     tandas: false, playground: false, parking: false, surau: false
   });
 
+    // VIS-03: tapisan berbilang kriteria + preset
+  const [filterMinArea, setFilterMinArea] = useState('');
+  const [filterMaxArea, setFilterMaxArea] = useState('');
+  const [filterUpdatedFrom, setFilterUpdatedFrom] = useState('');
+  const [filterUpdatedTo, setFilterUpdatedTo] = useState('');
+  const [filterPresets, setFilterPresets] = useState([]);
+  const [activePreset, setActivePreset] = useState('');
+  const [filterError, setFilterError] = useState('');
+
   // Import State
   const [isImporting, setIsImporting] = useState(false);
   const [importingTaman, setImportingTaman] = useState([]);
@@ -1150,9 +1162,10 @@ export default function SistemPengurusanTaman() {
   const [profileFormData, setProfileFormData] = useState({displayName: '', email: '', password: '', employeeNumber: '', office: ''});
 
   // Fetch data from Django API
-  useEffect(() => {
+    useEffect(() => {
     fetchTamanList();
     fetchMasterDaerah();
+    fetchFilterPresets(); // VIS-03
   }, [currentUser?.username]); // data kelengkapan bergantung pada pengguna
 
   useEffect(() => {
@@ -1187,6 +1200,74 @@ export default function SistemPengurusanTaman() {
       console.error('Error fetching taman list:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+    // VIS-03 — saved filter presets
+  const fetchFilterPresets = async () => {
+    if (!getToken()) return;
+    try {
+      const result = await apiJson('/api/filter-presets/');
+      setFilterPresets(result.data || []);
+    } catch (e) {
+      console.error('Error fetching filter presets:', e);
+    }
+  };
+
+  const currentFilterCriteria = {
+    search: searchQuery,
+    daerah: filterDaerah,
+    jenis: filterJenis,
+    pbt: filterPBT,
+    kemudahan: filterKemudahan,
+    minArea: filterMinArea,
+    maxArea: filterMaxArea,
+    updatedFrom: filterUpdatedFrom,
+    updatedTo: filterUpdatedTo,
+  };
+
+  const saveFilterPreset = async (name) => {
+    try {
+      await apiJson('/api/filter-presets/', {
+        method: 'POST',
+        json: { name, criteria: currentFilterCriteria },
+      });
+      await fetchFilterPresets();
+      showToast(`Preset "${name}" disimpan`);
+    } catch (e) {
+      setFilterError(e.message);
+    }
+  };
+
+  const applyFilterPreset = (preset) => {
+    const c = preset.criteria || {};
+    setSearchQuery(c.search || '');
+    setFilterDaerah(c.daerah || '');
+    setFilterJenis(c.jenis || '');
+    setFilterPBT(c.pbt || '');
+    setFilterKemudahan({
+      tandas: !!c.kemudahan?.tandas,
+      playground: !!c.kemudahan?.playground,
+      parking: !!c.kemudahan?.parking,
+      surau: !!c.kemudahan?.surau,
+    });
+    setFilterMinArea(c.minArea || '');
+    setFilterMaxArea(c.maxArea || '');
+    setFilterUpdatedFrom(c.updatedFrom || '');
+    setFilterUpdatedTo(c.updatedTo || '');
+    setScoreFilter('');
+    setScoreSort('');
+    setActivePreset(preset.name);
+    setFilterError('');
+  };
+
+  const deleteFilterPreset = async (preset) => {
+    if (!window.confirm(`Padam preset "${preset.name}"?`)) return;
+    try {
+      await apiJson(`/api/filter-presets/${preset.id}/delete/`, { method: 'DELETE' });
+      await fetchFilterPresets();
+    } catch (e) {
+      setFilterError(e.message);
     }
   };
 
@@ -1484,30 +1565,66 @@ export default function SistemPengurusanTaman() {
   };
 
   // --- FILTER & SEARCH LOGIC (MODUL 3) ---
+  // VIS-03: validation for the area / date ranges
+  const areaRangeInvalid = (
+    (filterMinArea && isNaN(parseFloat(filterMinArea))) ||
+    (filterMaxArea && isNaN(parseFloat(filterMaxArea))) ||
+    (parseFloat(filterMinArea || 0) < 0) ||
+    (parseFloat(filterMaxArea || 0) < 0) ||
+    (filterMinArea && filterMaxArea && parseFloat(filterMinArea) > parseFloat(filterMaxArea))
+  );
+  const updatedRangeInvalid = (
+    (filterUpdatedFrom && filterUpdatedTo && filterUpdatedFrom > filterUpdatedTo) ||
+    (filterUpdatedFrom && !/^\d{4}-\d{2}-\d{2}$/.test(filterUpdatedFrom)) ||
+    (filterUpdatedTo && !/^\d{4}-\d{2}-\d{2}$/.test(filterUpdatedTo))
+  );
+
   const filteredTaman = useMemo(() => {
+    if (areaRangeInvalid || updatedRangeInvalid) return [];
     return tamanList.filter(t => {
-      const matchSearch = t.nama.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      const matchSearch = t.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           t.lokasi.toLowerCase().includes(searchQuery.toLowerCase());
       const matchDaerah = filterDaerah ? t.daerah === filterDaerah : true;
       const matchJenis = filterJenis ? t.jenis === filterJenis : true;
       const matchPBT = filterPBT ? (t.PBT === filterPBT || t.PBT === SENARAI_PBT.find(p => p.fullName === filterPBT)?.code) : true;
-      
+
       const matchTandas = filterKemudahan.tandas ? t.kemudahan.tandas : true;
       const matchPlayground = filterKemudahan.playground ? t.kemudahan.playground : true;
       const matchParking = filterKemudahan.parking ? t.kemudahan.parking : true;
       const matchSurau = filterKemudahan.surau ? t.kemudahan.surau : true;
 
+      // VIS-03: keluasan (ekar) dalam julat min–max
+      const matchArea = (() => {
+        const area = parseFloat(t.keluasan) || 0;
+        const min = filterMinArea ? parseFloat(filterMinArea) : -Infinity;
+        const max = filterMaxArea ? parseFloat(filterMaxArea) : Infinity;
+        return area >= min && area <= max;
+      })();
+
+      // VIS-03: tarikh kemas kini rekod dalam julat from–to
+      const matchUpdated = (() => {
+        const d = (t.updated_at || '').slice(0, 10);
+        const min = filterUpdatedFrom || '';
+        const max = filterUpdatedTo || '';
+        if (!d) return !min && !max;
+        return (!min || d >= min) && (!max || d <= max);
+      })();
+
       const scoreRule = SCORE_FILTERS.find(f => f.value === scoreFilter);
       const matchScore = !scoreFilter || (t.quality ? scoreRule.test(t.quality.score) : false);
 
-      return matchSearch && matchDaerah && matchJenis && matchPBT && matchTandas && matchPlayground && matchParking && matchSurau && matchScore;
+      return matchSearch && matchDaerah && matchJenis && matchPBT && matchTandas &&
+             matchPlayground && matchParking && matchSurau && matchScore &&
+             matchArea && matchUpdated;
     }).sort((a, b) => {
       if (!scoreSort) return 0;
       // Rekod tanpa skor (di luar bidang kuasa) sentiasa di bawah.
       if (!a.quality || !b.quality) return (a.quality ? 0 : 1) - (b.quality ? 0 : 1);
       return scoreSort === 'asc' ? a.quality.score - b.quality.score : b.quality.score - a.quality.score;
     });
-  }, [tamanList, searchQuery, filterDaerah, filterJenis, filterPBT, filterKemudahan, scoreFilter, scoreSort]);
+  }, [tamanList, searchQuery, filterDaerah, filterJenis, filterPBT, filterKemudahan,
+      scoreFilter, scoreSort, filterMinArea, filterMaxArea, filterUpdatedFrom, filterUpdatedTo,
+      areaRangeInvalid, updatedRangeInvalid]);
 
   if (!currentUser) {
     if (authMode === 'register') {
@@ -1815,12 +1932,17 @@ export default function SistemPengurusanTaman() {
                     <span className="text-slate-600">{KEMUDAHAN_LABELS[key]}</span>
                   </label>
                 ))}
-                {(searchQuery || filterDaerah || filterJenis || filterPBT || scoreFilter || scoreSort || Object.values(filterKemudahan).some(Boolean)) && (
+                  {(searchQuery || filterDaerah || filterJenis || filterPBT || scoreFilter || scoreSort ||
+                  filterMinArea || filterMaxArea || filterUpdatedFrom || filterUpdatedTo ||
+                  Object.values(filterKemudahan).some(Boolean)) && (
                   <button 
                     onClick={() => {
                       setSearchQuery(''); setFilterDaerah(''); setFilterJenis(''); setFilterPBT('');
                       setFilterKemudahan({tandas: false, playground: false, parking: false, surau: false});
                       setScoreFilter(''); setScoreSort('');
+                      setFilterMinArea(''); setFilterMaxArea('');
+                      setFilterUpdatedFrom(''); setFilterUpdatedTo('');
+                      setActivePreset('');
                     }}
                     className="text-xs text-blue-600 hover:text-blue-800 font-medium ml-auto"
                   >
@@ -1828,6 +1950,72 @@ export default function SistemPengurusanTaman() {
                   </button>
                 )}
               </div>
+
+                            {/* VIS-03: Tapisan berbilang kriteria (keluasan & tarikh kemas kini) */}
+              <div className="flex flex-wrap items-end gap-4 pt-3 border-t border-slate-100">
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                    Keluasan Min (ekar)
+                  </label>
+                  <input
+                    type="number" min="0" step="0.01"
+                    value={filterMinArea}
+                    onChange={(e) => setFilterMinArea(e.target.value)}
+                    className="w-32 px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                    placeholder="0"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                    Keluasan Maks (ekar)
+                  </label>
+                  <input
+                    type="number" min="0" step="0.01"
+                    value={filterMaxArea}
+                    onChange={(e) => setFilterMaxArea(e.target.value)}
+                    className="w-32 px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                    placeholder="∞"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                    Kemas Kini Dari
+                  </label>
+                  <input
+                    type="date"
+                    value={filterUpdatedFrom}
+                    onChange={(e) => setFilterUpdatedFrom(e.target.value)}
+                    className="px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                    Kemas Kini Hingga
+                  </label>
+                  <input
+                    type="date"
+                    value={filterUpdatedTo}
+                    onChange={(e) => setFilterUpdatedTo(e.target.value)}
+                    className="px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <FilterPresets
+                  criteria={currentFilterCriteria}
+                  presets={filterPresets}
+                  activePreset={activePreset}
+                  error={filterError}
+                  onSave={saveFilterPreset}
+                  onApply={applyFilterPreset}
+                  onDelete={deleteFilterPreset}
+                  onClearError={() => setFilterError('')}
+                />
+              </div>
+
+              {/* VIS-03: kiraan padanan masa nyata */}
+              <div className="pt-3 border-t border-slate-100 text-sm text-slate-600">
+                <span className="font-semibold text-blue-700">{filteredTaman.length}</span> taman dipadankan
+              </div>
+
             </div>
 
             {/* Bulk Action Bar */}
@@ -3685,6 +3873,12 @@ const PBT_LOGOS = {
           <MapPin className="w-12 h-12 text-amber-100" />
         </div>
       </div>
+
+      {/* VIS-01 — customizable drag-and-drop dashboard */}
+      <DashboardWidgets />
+
+      {/* VIS-02 — facility condition & maintenance priority */}
+      <ConditionPanel />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Carta Bar Mudah: Taburan Mengikut Daerah */}

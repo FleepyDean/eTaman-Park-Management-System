@@ -200,3 +200,44 @@ class TamanDocument(models.Model):
 
     def __str__(self):
         return f"{self.taman} - {self.title}"
+
+
+class UserDashboardLayout(models.Model):
+    """Per-user dashboard widget arrangement for VIS-01."""
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='dashboard_layout'
+    )
+    widget_key = models.CharField(max_length=60)
+    position = models.PositiveIntegerField(default=0)
+    is_visible = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ('user', 'widget_key')
+        ordering = ['user_id', 'position', 'id']
+
+    def __str__(self):
+        return f"{self.user_id}:{self.widget_key}"
+
+
+class FilterPreset(models.Model):
+    """Saved multi-criteria filter combination for VIS-03."""
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='filter_presets'
+    )
+    name = models.CharField(max_length=120)
+    criteria = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.user}: {self.name}"
+
