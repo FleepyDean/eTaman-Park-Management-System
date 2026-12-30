@@ -37,7 +37,7 @@ Existing problems fixed along the way:
 |-----------|-------:|------|
 | Required fields (nama, jenis, daerah, PBT, keluasan, lokasi, deskripsi) | 30 | All filled, otherwise 0 |
 | Valid coordinates inside Johor | 20 | |
-| Main cover photo | 15 | Photos without a chosen cover earn 0 (warning) |
+| Main cover photo | 15 | A park's only photo becomes the cover automatically. Several photos without a chosen cover earn 0 (warning) |
 | Facility information | 15 | Any facility record earns 15; old yes/no flags only earn half |
 | At least one official document | 10 | |
 | Updated within 12 months | 10 | Evaluated at read time, so no scheduled job is needed |

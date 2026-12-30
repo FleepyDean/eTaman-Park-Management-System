@@ -28,7 +28,8 @@ class CompletenessTests(ParkTestCase):
         self.put(f'/api/taman/{park.pk}/update/', {'latitude': 1.4655, 'longitude': 103.7583}, self.officer)
         self.assertEqual(self.report(park)['score'], 60)
 
-        images = self.upload(f'/api/taman/{park.pk}/upload-image/', {'images': png_upload()}, self.officer).json()
+        images = self.upload(f'/api/taman/{park.pk}/upload-image/', {'images': [png_upload('a.png'), png_upload('b.png')]},
+                             self.officer).json()
         report = self.report(park)
         self.assertEqual(report['score'], 60)  # uploaded but not yet the cover
         self.assertEqual(next(c for c in report['criteria'] if c['key'] == 'cover_photo')['status'], 'warning')

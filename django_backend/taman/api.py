@@ -27,6 +27,16 @@ def get_absolute_image_url(request, image_path):
     return image_path
 
 
+def ensure_single_cover(taman):
+    """A park with exactly one photo uses it as the main photo."""
+    images = list(TamanImage.objects.filter(taman=taman)[:2])
+    if len(images) == 1:
+        TamanImage.objects.filter(pk=images[0].pk).update(is_main_cover=True)
+        Taman.objects.filter(pk=taman.pk).update(main_cover_image=images[0])
+        return images[0].pk
+    return None
+
+
 def serialize_taman(taman, request=None, detail=True, legacy_types=None, quality=None):
     """Convert Taman instance to dictionary.
 
@@ -398,6 +408,9 @@ def api_upload_image(request, pk):
                 'is_main_cover': img.is_main_cover,
             })
         
+        cover_id = ensure_single_cover(taman)
+        for item in uploaded_images:
+            item['is_main_cover'] = item['id'] == cover_id
         touch_park(taman)
         return JsonResponse({
             'success': True,
@@ -430,6 +443,7 @@ def api_delete_image(request, pk, image_id):
             taman.save()
         
         image.delete()
+        ensure_single_cover(taman)
         touch_park(taman)
         return JsonResponse({
             'success': True,

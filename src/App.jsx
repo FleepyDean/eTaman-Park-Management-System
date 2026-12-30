@@ -2557,7 +2557,11 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
   const removeUploadedImage = async (imageId) => {
     try {
       await apiJson(`/api/taman/${tamanSediaAda.id}/image/${imageId}/delete/`, { method: 'DELETE' });
-      setUploadedImages(images => images.filter(img => img.id !== imageId));
+      setUploadedImages(images => {
+        const remaining = images.filter(img => img.id !== imageId);
+        // The server makes a park's only photo its main photo.
+        return remaining.length === 1 ? [{ ...remaining[0], is_main_cover: true }] : remaining;
+      });
       onRefresh();
     } catch (error) {
       console.error('Error deleting image:', error);
