@@ -4,6 +4,7 @@ from django.db.models.deletion import ProtectedError
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.contrib.auth.models import User
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from .authz import require_admin, require_admin_to_write
 from .models import Daerah, StatusTanah, Facility, UserProfile, AuditLog
@@ -250,7 +251,7 @@ def serialize_admin_user(user):
         'role': profile.role if profile else 'PBT_OFFICER',
         'status': statuses.get(raw_status, 'inactive'),
         'approval_status': approvals.get(raw_status, 'ACTIVE'),
-        'last_login': user.last_login.strftime('%Y-%m-%d %H:%M') if user.last_login else '-',
+        'last_login': timezone.localtime(user.last_login).strftime('%Y-%m-%d %H:%M') if user.last_login else '-',
         'isSystemUser': user.is_superuser,
     }
 
@@ -388,7 +389,7 @@ def audit_log_list(request):
             'action_type': log.action_type,
             'description': log.description,
             'ip_address': log.ip_address or '-',
-            'timestamp': log.timestamp.strftime('%Y-%m-%d %H:%M:%S'),
+            'timestamp': timezone.localtime(log.timestamp).strftime('%Y-%m-%d %H:%M:%S'),
         } for log in logs]
 
         return JsonResponse({

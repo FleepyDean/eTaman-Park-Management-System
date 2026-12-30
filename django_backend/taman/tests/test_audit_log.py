@@ -1,3 +1,5 @@
+import datetime
+
 from django.contrib.auth.models import User
 
 from taman.models import AuditLog
@@ -100,3 +102,15 @@ class AuditLoggingTests(ParkTestCase):
         self.assertEqual(log.user, self.admin)
         self.assertEqual(log.action_type, 'DEACTIVATE')
         self.assertEqual(log.description, 'Menyahaktifkan akaun: pbtmbjb')
+
+    def test_times_are_shown_in_malaysia_time(self):
+        moment = datetime.datetime(2026, 12, 30, 17, 19, 59, tzinfo=datetime.timezone.utc)
+        log = AuditLog.objects.create(user=self.admin, action_type='CREATE', description='Ujian')
+        AuditLog.objects.filter(pk=log.pk).update(timestamp=moment)
+        User.objects.filter(pk=self.officer.pk).update(last_login=moment)
+
+        logs = self.get('/api/admin/audit-logs/', self.admin).json()['data']
+        self.assertEqual(logs[0]['timestamp'], '2026-12-31 01:19:59')
+        users = self.get('/api/admin/users/', self.admin).json()['data']
+        officer = next(user for user in users if user['id'] == self.officer.pk)
+        self.assertEqual(officer['last_login'], '2026-12-31 01:19')

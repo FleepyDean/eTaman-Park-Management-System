@@ -370,7 +370,7 @@ export default function SystemAdmin({ onMasterDataChange, staticUsers, showToast
         const newLog = {
             id: Date.now(), user_email: 'nadia@jlnj.gov.my', action_type: 'ROLLBACK',
             description: `Membatalkan tindakan ID: ${logId}`, ip_address: '192.168.1.10', 
-            timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
+            timestamp: new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Kuala_Lumpur' }),
             is_sensitive: true,
             field_changes: [{ field: 'rollback_status', old_value: 'applied', new_value: 'reverted' }]
         };
