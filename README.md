@@ -1,141 +1,109 @@
 # eTaman
 
-A centralized web application developed for **Jabatan Landskap Negeri Johor (JLNJ)** to streamline the collection, management and analysis of public park data across all local authorities (PBT).
+eTaman is a park management system for **Jabatan Landskap Negeri Johor (JLNJ)**. It brings public park records from all local authorities (PBT) in Johor into one place, where officers can update their parks, view them on a map, and produce reports.
 
----
+## Group Members
 
-## Authentication Subsystem
+- **Danish Faris**: Park Profile and Mapping
+- **Edward Thian**: Data Gathering
+- **Zulaikha**: Visualizations and Analytics
+- **Nurin Qistina**: System Administration
 
-**Developer: AMMAR**
+## Technology
 
-| Sprint | Module Name | Frontend | Backend |
-|--------|-------------|----------|---------|
-| 1 | Login Module | Components:<br>• [src/App.jsx](src/App.jsx) (`LoginPage`) | |
-| 2 | User Registration Module | Components:<br>• [src/App.jsx](src/App.jsx) (`RegisterPage`) | Backend:<br>• [django_backend/taman/views.py](django_backend/taman/views.py) |
-| 3 | Email Verification Module | Components:<br>• [src/App.jsx](src/App.jsx) | |
-
----
-
-## Data Gathering Subsystem
-
-**Developer: EDWARD**
-
-| Sprint | Module Name | Frontend | Backend |
-|--------|-------------|----------|---------|
-| 1 | Template Management Module | Components:<br>• [src/App.jsx](src/App.jsx) (`BorangTaman`) | |
-| 2 | Drag & Drop Parser Module | Components:<br>• [src/App.jsx](src/App.jsx) (`ImportPreview`, `handleParseFile`) | Controllers:<br>• [django_backend/taman/api.py](django_backend/taman/api.py)<br>Routes:<br>• [django_backend/taman/urls.py](django_backend/taman/urls.py) |
-| 3 | Validation & Merge Engine | Components:<br>• [src/App.jsx](src/App.jsx) (`handleConfirmImport`) | |
-
----
-
-## Visualizations and Analytics Subsystem
-
-**Developer: ZULAIKHA**
-
-| Sprint | Module Name | Frontend | Backend |
-|--------|-------------|----------|---------|
-| 1 | Dashboard Overview Module | Components:<br>• [src/App.jsx](src/App.jsx) (`LaporanStatistik`) | Controllers:<br>• [django_backend/taman/api.py](django_backend/taman/api.py)<br>Routes:<br>• [django_backend/taman/urls.py](django_backend/taman/urls.py) |
-| 2 | Data Filtering and Comparative Analysis Module | Components:<br>• [src/App.jsx](src/App.jsx) (`filteredTaman`, `taburanDaerah`, `taburanJenis`) | |
-| 3 | Reporting and Trend Analysis Module | Components:<br>• [src/App.jsx](src/App.jsx) (`generatePDF`, `jenisChartData`, `daerahChartData`) | |
-
----
-
-## Park Profile and Mapping Subsystem
-
-**Developer: DANISH**
-
-| Sprint | Module Name | Frontend | Backend |
-|--------|-------------|----------|---------|
-| 1 | Park Information Module | Components:<br>• [src/App.jsx](src/App.jsx) (`ProfilTaman`)<br>• [src/App.jsx](src/App.jsx) (`SenaraiBilanganTaman`) | Controllers:<br>• [django_backend/taman/api.py](django_backend/taman/api.py)<br>Models:<br>• [django_backend/taman/models.py](django_backend/taman/models.py)<br>Routes:<br>• [django_backend/taman/urls.py](django_backend/taman/urls.py) |
-| 2 | Geo-Mapping Module | Components:<br>• [src/App.jsx](src/App.jsx) (`ProfilTaman` map iframe) | |
-| 3 | Media and Document Module | Components:<br>• [src/App.jsx](src/App.jsx) (`uploadImages`, `removeUploadedImage`, `BorangTaman`) |  |
-
----
-
-## System Administration Subsystem
-
-**Developer: QISTINA**
-
-| No. | Module Name | Frontend | Backend |
-|--------|-------------|----------|---------|
-| 1 | Master Data Management Module | Components:<br>• [src/SystemAdmin.jsx](src/SystemAdmin.jsx) (`MasterDataManagement`) | Controllers:<br>• [django_backend/taman/admin_api.py](django_backend/taman/admin_api.py)<br>Models:<br>• [django_backend/taman/models.py](django_backend/taman/models.py)<br>Routes:<br>• [django_backend/taman/urls.py](django_backend/taman/urls.py) |
-| 2 | User Account Management Module | Components:<br>• [src/SystemAdmin.jsx](src/SystemAdmin.jsx) (`UserAccountManagement`) |  |
-| 3 | Audit and Activity Log Module | Components:<br>• [src/SystemAdmin.jsx](src/SystemAdmin.jsx) (`AuditLog`) |  |
-
----
-
-## Technology Stack
-
-| Layer | Technology |
-|-------|-----------|
-| **Frontend** | React.js, Tailwind CSS, Lucide Icons |
-| **Build Tool** | Vite |
-| **Backend** | Django, Django REST (custom API views) |
-| **Database** | SQLite (development) |
-| **AI** | Google Gemini API |
-
----
+- **Frontend:** React, Vite, Tailwind CSS
+- **Backend:** Django
+- **Database:** SQLite for local development, PostgreSQL in production
+- **External services:** Google Maps, Google Gemini
 
 ## Getting Started
 
-### Prerequisites
+You need [Node.js](https://nodejs.org) 20.19+ or 22.12+, [Python](https://python.org) 3.12+, and [Git](https://git-scm.com).
 
-- **Node.js** (v18+) — [nodejs.org](https://nodejs.org)
-- **Python** (v3.11+) — [python.org](https://python.org)
-- **Git** — [git-scm.com](https://git-scm.com)
-
-### 1. Clone the Repository
+### 1. Clone the project
 
 ```bash
-git clone https://github.com/FleepyDean/eTaman.git
-cd eTaman
+git clone https://github.com/FleepyDean/eTaman-Park-Management-System.git
+cd eTaman-Park-Management-System
 ```
 
-### 2. Frontend Setup
+### 2. Add environment variables
+
+Create a file named `.env` in the project root:
+
+```env
+VITE_API_BASE_URL=http://localhost:8000
+VITE_GOOGLE_MAPS_API_KEY=your-google-maps-key
+GEMINI_API_KEY=your-gemini-key
+GEMINI_MODEL=gemini-3.5-flash-lite
+
+# Choose your own login passwords before running the first migrate
+ETAMAN_ADMIN_PASSWORD=choose-a-password
+ETAMAN_OFFICER_PASSWORD=choose-a-password
+```
+
+The Google Maps key is used by the park map, and the Gemini key by the chatbot. The rest of the system runs without them. Never commit `.env` to GitHub.
+
+### 3. Start the backend
+
+```bash
+cd django_backend
+python -m venv venv
+
+# Windows
+venv\Scripts\activate
+# macOS / Linux
+source venv/bin/activate
+
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py seed_data   # optional: adds sample parks
+python manage.py runserver
+```
+
+### 4. Start the frontend
+
+Open a second terminal in the project root:
 
 ```bash
 npm install
 npm run dev
 ```
 
-### 3. Backend Setup
+Open <http://localhost:5173>. Keep both terminals running while you use the system.
+
+### 5. Log in
+
+The first `migrate` creates these accounts, using the passwords you set in `.env`:
+
+- **JLNJ administrator:** `adminjlnj`
+- **PBT officer:** `pbt` followed by the PBT code in lowercase, such as `pbtmbjb`
+
+## Running Tests
+
+From `django_backend`, with the virtual environment active:
 
 ```bash
-cd django_backend
-python -m venv venv
-
-# Windows:
-venv\Scripts\activate
-# macOS/Linux:
-source venv/bin/activate
-
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
+python manage.py test taman
 ```
 
-> **Note:** Both the frontend (port 5173) and backend (port 8000) must be running simultaneously.
+The login test expects the default passwords, so comment out the two `ETAMAN_` lines in `.env` while you run the tests.
 
-### 4. Environment Variables (Optional)
+## Contributing
 
-Create a `.env` file in the project root:
-
-```env
-VITE_API_BASE_URL=http://localhost:8000
-```
-
----
-
-## For Collaborators
+Create a branch from the latest `main`, then open a pull request on GitHub:
 
 ```bash
 git checkout main
 git pull origin main
 git checkout -b feature/your-feature-name
 
-git add -A
-git commit -m "Add your feature description"
-git push origin feature/your-feature-name
+git add .
+git commit -m "Describe your change"
+git push -u origin feature/your-feature-name
 ```
 
-Then create a **Pull Request** on GitHub to merge into `main`.
+## More Documentation
+
+- [Deployment guide](DEPLOYMENT.md)
+- [Park Profile and Mapping details](docs/ADP2_PARK_PROFILE_MAPPING.md)
