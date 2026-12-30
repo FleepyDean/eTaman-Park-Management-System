@@ -145,8 +145,11 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static'] if (BASE_DIR / 'static').exists() else []
 STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 
+# Uploads. Railway sets RAILWAY_VOLUME_MOUNT_PATH when a volume is attached; anything
+# outside that volume is lost on every redeploy.
+UPLOAD_ROOT = Path(os.getenv('RAILWAY_VOLUME_MOUNT_PATH') or BASE_DIR)
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = UPLOAD_ROOT / 'media'
 
 
 # CORS Configuration
@@ -163,8 +166,6 @@ if os.getenv('CORS_ALLOWED_ORIGINS'):
     CORS_ALLOWED_ORIGINS = [origin.strip() for origin in os.getenv('CORS_ALLOWED_ORIGINS', '').split(',') if origin.strip()]
 
 CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if origin.strip()]
-
-MEDIA_ROOT = BASE_DIR / 'media'
 
 
 # --- Park Profile and Mapping Subsystem ---
@@ -193,7 +194,7 @@ PARK_COORDINATE_BOUNDS = (1.1, 2.95, 102.4, 104.7)
 PARK_AREA_TOLERANCE_PERCENT = float(os.getenv('PARK_AREA_TOLERANCE_PERCENT', '10'))
 
 # Official park documents are stored outside MEDIA_ROOT and served only after a permission check.
-PRIVATE_DOCUMENT_ROOT = Path(os.getenv('PRIVATE_DOCUMENT_ROOT', BASE_DIR / 'private_media'))
+PRIVATE_DOCUMENT_ROOT = Path(os.getenv('PRIVATE_DOCUMENT_ROOT') or UPLOAD_ROOT / 'private_media')
 PARK_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024
 
 # Lifetime of API login tokens, in seconds.

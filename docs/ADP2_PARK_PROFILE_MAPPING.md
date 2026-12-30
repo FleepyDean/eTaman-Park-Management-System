@@ -5,7 +5,7 @@ Branch: `feature/park-profile-mapping`. The stack is unchanged: Django, React wi
 ## Read this first (team integration)
 
 - **Park write APIs now need a login token.** Create, update, delete, image, facility, boundary and document calls return 401 without `Authorization: Bearer <token>`. Frontend code should call `apiFetch` or `apiJson` from `src/api.js`.
-- **System Administration and master-data endpoints are still unauthenticated.** They belong to another subsystem and were not changed. Because `/api/admin/users/<pk>/assign/` can change a user's role without a login, the PBT restrictions below can be bypassed until that endpoint is protected. `taman.authz.require_user` and `is_admin` can be reused for this.
+- **System Administration endpoints now need a JLNJ admin token.** Master data can still be read by anyone, but only admins can change it; the user list and audit log are admin only. `/api/admin/users/<pk>/assign/` is currently unreachable because the `<str:action>` route above it in `urls.py` matches first.
 - **A Google Maps API key is required** for the map explorer, boundary drawing and profile polygons.
 - **District boundary data does not exist yet**, so the "pin inside district" check is skipped until it is imported.
 
@@ -86,7 +86,7 @@ python manage.py migrate
 ```
 
 - To skip creating the built-in accounts, set `ETAMAN_SEED_DEMO_USERS=false` before migrating.
-- Change the built-in passwords on any public deployment: `python manage.py changepassword adminjlnj`.
+- On a public deployment, set `ETAMAN_ADMIN_PASSWORD` and `ETAMAN_OFFICER_PASSWORD` before migrating. To change one later: `python manage.py changepassword adminjlnj`.
 - Rolling back with `python manage.py migrate taman 0004_merge_20260601_1729` drops the new tables and columns, including anything entered into them.
 
 District boundaries, once an authoritative WGS84 GeoJSON file is available (for example from JUPEM or DOSM):
@@ -143,11 +143,11 @@ VITE_API_BASE_URL=http://localhost:8000
 VITE_GOOGLE_MAPS_API_KEY=your-key
 ```
 
-The key needs the Maps JavaScript API enabled with billing, and should be restricted by HTTP referrer. For Docker or Railway, set `VITE_GOOGLE_MAPS_API_KEY` as a build variable. Production also needs persistent storage for `media/` and `PRIVATE_DOCUMENT_ROOT`.
+The key needs the Maps JavaScript API enabled with billing, and should be restricted by HTTP referrer. For Docker or Railway, set `VITE_GOOGLE_MAPS_API_KEY` as a build variable. The backend has its own `django_backend/Dockerfile` and needs a volume for uploads.
 
 ## 6. Testing
 
-Automated (49 tests):
+Automated (51 tests):
 
 ```bash
 cd django_backend
@@ -194,10 +194,9 @@ Manual, using the local demo accounts `adminjlnj / admin123` and `pbtmbjb / pbt1
 **Needs action**
 
 - Not tested with a real Google Maps API key.
-- Authentication for System Administration and master-data endpoints (see "Read this first").
 - Authoritative district boundary data.
-- Built-in demo passwords must be changed on public deployments.
-- Docker images and the Railway deployment were not built or tested. Railway's filesystem is temporary without a volume.
+- Set `ETAMAN_ADMIN_PASSWORD` and `ETAMAN_OFFICER_PASSWORD` before the first migrate on a public deployment; the defaults are in the source code.
+- Docker images and the Railway deployment were not built or tested. Attach a volume to the backend service: uploads use it automatically, and are lost on redeploy without one.
 
 **Behaviour to know about**
 
