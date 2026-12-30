@@ -1,3 +1,7 @@
+<<<<<<< Updated upstream
+=======
+@ -1,4172 +1,4193 @@
+>>>>>>> Stashed changes
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -34,10 +38,46 @@ import ParkMapExplorer from './map/ParkMapExplorer';
 import AIChatbot from './components/AIChatbot';
 import TemplateManagement from './template/TemplateManagement';
 
+<<<<<<< Updated upstream
 // --- AI requests go through Django; no Gemini key is exposed in the browser. ---
 const callGeminiAPI = async (prompt) => {
   const result = await apiJson('/api/ai/admin-generate/', { method: 'POST', json: { prompt } });
   return result.answer || '';
+=======
+// --- UTILITI API GEMINI ---
+const callGeminiAPI = async (prompt) => {
+  const apiKey = "";
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+  const payload = {
+    contents: [{ parts: [{ text: prompt }] }]
+  };
+
+  let retries = 5;
+  let delay = 1000;
+
+  while (retries > 0) {
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      
+      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+      
+      const result = await response.json();
+      return result.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    } catch (error) {
+      retries--;
+      if (retries === 0) {
+        console.error("Gemini API Error:", error);
+        throw new Error("Gagal menyambung ke pelayan AI. Sila cuba lagi.");
+      }
+      await new Promise(res => setTimeout(res, delay));
+      delay *= 2;
+    }
+  }
+>>>>>>> Stashed changes
 };
 
 const KEMUDAHAN_LABELS = {
@@ -45,6 +85,175 @@ const KEMUDAHAN_LABELS = {
   playground: 'Taman Permainan',
   parking: 'Tempat Letak Kereta',
   surau: 'Surau / Tempat Ibadat'
+<<<<<<< Updated upstream
+=======
+};
+const JENIS_TAMAN_AI = ['taman tempatan', 'taman rekreasi', 'taman botani', 'taman awam', 'taman bandar', 'hutan bandar', 'taman'];
+const PBT_LOOKUP = [
+  { code: 'MBJB', names: ['mbjb', 'majlis bandaraya johor bahru'] },
+  { code: 'MBIP', names: ['mbip', 'majlis bandaraya iskandar puteri'] },
+  { code: 'MBPG', names: ['mbpg', 'majlis bandaraya pasir gudang'] },
+  { code: 'MPBP', names: ['mpbp', 'majlis perbandaran batu pahat'] },
+  { code: 'MPKluang', names: ['mpkluang', 'majlis perbandaran kluang'] },
+  { code: 'MPMuar', names: ['mpmuar', 'majlis perbandaran muar'] },
+  { code: 'MPKulai', names: ['mpkulai', 'majlis perbandaran kulai'] },
+  { code: 'MPSegamat', names: ['mpsegamat', 'majlis perbandaran segamat'] },
+  { code: 'MPPengerang', names: ['mppengerang', 'majlis perbandaran pengerang'] },
+  { code: 'MPPn', names: ['mppn', 'majlis perbandaran pontian'] },
+  { code: 'MDKT', names: ['mdkt', 'majlis daerah kota tinggi'] },
+  { code: 'MDLabis', names: ['mdlabis', 'majlis daerah labis'] },
+  { code: 'MDMersing', names: ['mdmersing', 'majlis daerah mersing'] },
+  { code: 'MDSR', names: ['mdsr', 'majlis daerah simpang renggam'] },
+  { code: 'MDTangkak', names: ['mdtangkak', 'majlis daerah tangkak'] },
+  { code: 'MDYP', names: ['mdyp', 'majlis daerah yong peng'] }
+];
+
+const QUICK_SUGGESTIONS = [
+  'Berapa jumlah taman yang ada?',
+  'Taman MBJB dengan parking',
+  'Taman yang ada surau dan tandas',
+  'Senarai taman rekreasi',
+  'Apa kemudahan di Taman Merdeka?'
+];
+
+const formatFacilityText = (kemudahan) => {
+  return FACILITIES
+    .filter(key => kemudahan?.[key])
+    .map(item => item === 'parking' ? 'parking' : item)
+    .join(', ');
+};
+
+const formatParkCard = (taman) => {
+  const facilities = formatFacilityText(taman.kemudahan);
+  return `• ${taman.nama} (${taman.daerah}) — ${taman.jenis}${facilities ? `, kemudahan: ${facilities}` : ''}`;
+};
+
+const buildParkSummary = (filtered) => {
+  if (!filtered.length) return 'Maaf, tiada taman yang sepadan dengan kriteria tersebut dalam sistem.';
+  const lines = filtered.slice(0, 6).map(formatParkCard);
+  const more = filtered.length > 6 ? `\nDan ${filtered.length - 6} taman lagi memenuhi kriteria.` : '';
+  return `${filtered.length} taman ditemui:\n${lines.join('\n')}${more}`;
+};
+
+const findPBTMatches = (query) => {
+  const match = PBT_LOOKUP.find((item) => item.names.some(name => query.includes(name)));
+  return match ? [match.code] : [];
+};
+
+const findJenisMatch = (query) => {
+  return JENIS_TAMAN_AI.find((jenis) => query.includes(jenis));
+};
+
+const parseFacilityFilters = (query) => {
+  const filters = {};
+  FACILITIES.forEach((facility) => {
+    if (!query.includes(facility)) return;
+    const negativePattern = new RegExp(`(?:tidak ada|tiada|tanpa)\\s+${facility}|${facility}\\s+(?:tidak ada|tiada|tanpa)`, 'i');
+    filters[facility] = !negativePattern.test(query);
+  });
+  return filters;
+};
+
+const filterTamanList = (tamanList, query) => {
+  const normalized = query.toLowerCase();
+  const facilityFilters = parseFacilityFilters(normalized);
+  const pbtCodes = findPBTMatches(normalized);
+  const jenisFilter = findJenisMatch(normalized);
+
+  return tamanList.filter((taman) => {
+    const facilityMatch = Object.entries(facilityFilters).every(([key, required]) => {
+      return required ? taman.kemudahan?.[key] : !taman.kemudahan?.[key];
+    });
+    const pbtMatch = pbtCodes.length
+      ? pbtCodes.includes(taman.PBT) || pbtCodes.some(code => taman.PBT?.toLowerCase().includes(code.toLowerCase()))
+      : true;
+    const jenisMatch = jenisFilter ? taman.jenis.toLowerCase().includes(jenisFilter) : true;
+    return facilityMatch && pbtMatch && jenisMatch;
+  });
+};
+
+const callOpenAIReply = async (userText, tamanList) => {
+  const OPENAI_KEY = import.meta.env.VITE_OPENAI_API_KEY;
+  if (!OPENAI_KEY) return '';
+  const prompt = `Kamu ialah chatbot untuk sistem pengurusan taman. Jawab dalam Bahasa Melayu sahaja. Gunakan data taman berikut:\n${tamanList.map((t) => `${t.nama} | ${t.daerah} | ${t.jenis} | PBT: ${t.PBT} | kemudahan: ${formatFacilityText(t.kemudahan)}`).join('\n')}\n\nSoalan: ${userText}`;
+
+  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${OPENAI_KEY}`
+    },
+    body: JSON.stringify({
+      model: 'gpt-4o-mini',
+      messages: [
+        { role: 'system', content: 'Anda adalah pembantu Bahasa Melayu untuk sistem pengurusan taman. Gunakan maklumat taman yang tersedia dan jawab secara langsung.' },
+        { role: 'user', content: prompt }
+      ],
+      temperature: 0.3,
+      max_tokens: 350
+    })
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error('OpenAI error', errorText);
+    return '';
+  }
+
+  const result = await response.json();
+  return result.choices?.[0]?.message?.content?.trim() || '';
+};
+
+export async function getBotReply(userText, tamanList = []) {
+  const normalized = userText.trim().toLowerCase();
+  const countRequest = /berapa|jumlah|berapa banyak/.test(normalized);
+  const hasTamanKeyword = /taman|rekreasi|botani|awam|bandar|hutan/i.test(normalized);
+  const facilityFilters = parseFacilityFilters(normalized);
+  const pbtCodes = findPBTMatches(normalized);
+  const jenisFilter = findJenisMatch(normalized);
+  const filteredByName = tamanList.filter((taman) => normalized.includes(taman.nama.toLowerCase()));
+
+  if (filteredByName.length > 0 && /apa|kemudahan|deskripsi|ciri|info/.test(normalized)) {
+    const descriptions = filteredByName.map((taman) => `• ${taman.nama} (${taman.daerah}): ${taman.deskripsi || 'Tiada deskripsi tersedia.'}`).join('\n');
+    return `Berikut ialah ringkasan taman yang anda tanya:\n${descriptions}`;
+  }
+
+  if (pbtCodes.length || Object.keys(facilityFilters).length || jenisFilter) {
+    const filtered = filterTamanList(tamanList, normalized);
+    if (!filtered.length) {
+      return 'Maaf, saya tidak menemui taman yang sepadan dengan kriteria tersebut. Sila cuba dengan kriteria lain atau semak ejaan PBT / kemudahan anda.';
+    }
+    if (countRequest) {
+      if (pbtCodes.length) {
+        return `Terdapat ${filtered.length} taman di bawah PBT ${pbtCodes.join(', ')}.`;
+      }
+      if (Object.keys(facilityFilters).length) {
+        const facilityText = Object.entries(facilityFilters)
+          .filter(([, value]) => value)
+          .map(([key]) => key)
+          .join(' dan ');
+        return `Terdapat ${filtered.length} taman yang mempunyai ${facilityText}.\n${buildParkSummary(filtered)}`;
+      }
+      if (jenisFilter) {
+        return `Terdapat ${filtered.length} ${jenisFilter} dalam sistem.\n${buildParkSummary(filtered)}`;
+      }
+    }
+    return buildParkSummary(filtered);
+  }
+
+  if (hasTamanKeyword && countRequest) {
+    return `Jumlah taman dalam sistem adalah ${tamanList.length}. Anda boleh tanya tentang PBT, kemudahan, atau jenis taman.`;
+  }
+
+  if (hasTamanKeyword) {
+    const filtered = filterTamanList(tamanList, normalized);
+    if (filtered.length) {
+      return buildParkSummary(filtered);
+    }
+  }
+
+  return `Saya ialah pembantu eTaman. Anda boleh bertanya tentang jumlah taman, PBT tertentu seperti MBJB, atau kemudahan seperti tandas, surau, playground, parking. Contoh: "Taman yang ada surau" atau "Berapa banyak taman MBJB?"`;
+>>>>>>> Stashed changes
 };
 
 // --- DATA AWAL (MOCK DATA) ---
@@ -273,7 +482,22 @@ function LoginPage({ onLogin, onGuest, notice, onSwitchToRegister, onSwitchToFor
         finishLogin(result.user, result.token);
         return;
       }
+<<<<<<< Updated upstream
       setError(result?.error || (response.status === 401 ? 'Nama pengguna atau kata laluan tidak sah.' : 'Ralat pelayan. Sila cuba lagi.'));
+=======
+      // Akaun yang didaftar sendiri tiada rekod pelayan: akses paparan sahaja.
+      const local = USERS.find(u => !BUILTIN_USERNAMES.has(u.username) && u.username === name && u.password === password);
+      if (!local) {
+        setError(response.status === 401 ? result.error : 'Ralat pelayan. Sila cuba lagi.');
+      } else if (local.email && local.emailVerified === false) {
+        setError('Sila sahkan emel anda terlebih dahulu.');
+      } else {
+        const user = { ...local, pbtCode: null };
+        delete user.password;
+        finishLogin(user, null);
+        return;
+      }
+>>>>>>> Stashed changes
     } catch {
       setError('Tidak dapat menghubungi pelayan. Sila cuba lagi.');
     }
@@ -403,7 +627,11 @@ function RegisterPage({ onBack }) {
   const [registered, setRegistered] = useState(false);
   const [loading, setLoading] = useState(false);
 
+<<<<<<< Updated upstream
   const handleSubmit = async (e) => {
+=======
+  const handleSubmit = (e) => {
+>>>>>>> Stashed changes
     e.preventDefault();
     setError('');
     setSuccessMessage('');
@@ -419,6 +647,7 @@ function RegisterPage({ onBack }) {
       setError('Kata laluan tidak sepadan.');
       return;
     }
+<<<<<<< Updated upstream
     if (password.length < 8) {
       setError('Kata laluan mestilah sekurang-kurangnya 8 aksara.');
       return;
@@ -443,6 +672,60 @@ function RegisterPage({ onBack }) {
     } finally {
       setLoading(false);
     }
+=======
+    setLoading(true);
+    setTimeout(async () => {
+      const uname = username.trim();
+      const emailAddress = email.trim().toLowerCase();
+      
+      const exists = USERS.some(u => u.username === uname || (u.email && u.email.toLowerCase() === emailAddress));
+      if (exists) {
+        setError('Nama pengguna atau emel telah wujud. Sila pilih yang lain.');
+        setLoading(false);
+        return;
+      }
+
+      const verificationCode = generateVerificationCode();
+      const newUser = {
+        username: uname,
+        password,
+        role: 'PBT',
+        displayName: uname,
+        pbtCode: null,
+        email: emailAddress,
+        office: '',
+        employeeNumber: '',
+        emailVerified: false,
+        verificationCode
+      };
+      let persistedUser = newUser;
+      let savedToDb = false;
+
+      try {
+        const response = await fetch(apiUrl('/api/users/create/'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newUser)
+        });
+        const result = await response.json();
+        if (response.ok && result.success) {
+          persistedUser = { ...newUser, ...result.data, emailVerified: false, verificationCode };
+          savedToDb = true;
+        } else {
+          console.warn('User registration API failed', result);
+        }
+      } catch (err) {
+        console.warn('User registration API unavailable, falling back to local storage', err);
+      }
+
+      USERS.push(persistedUser);
+      saveUserToLocalStorage(persistedUser);
+
+      setLoading(false);
+      setRegistered(true);
+      setSuccessMessage(`Pendaftaran berjaya! Kod pengesahan emel anda ialah ${verificationCode}. Sila sahkan emel sebelum log masuk.`);
+    }, 500);
+>>>>>>> Stashed changes
   };
 
   return (
@@ -895,8 +1178,12 @@ export default function SistemPengurusanTaman() {
   const [filterKemudahan, setFilterKemudahan] = useState({
     tandas: false, playground: false, parking: false, surau: false
   });
+<<<<<<< Updated upstream
 
     // VIS-03: tapisan berbilang kriteria + preset
+=======
+  // VIS-03: tapisan berbilang kriteria + preset
+>>>>>>> Stashed changes
   const [filterMinArea, setFilterMinArea] = useState('');
   const [filterMaxArea, setFilterMaxArea] = useState('');
   const [filterUpdatedFrom, setFilterUpdatedFrom] = useState('');
@@ -924,7 +1211,11 @@ export default function SistemPengurusanTaman() {
   const [profileFormData, setProfileFormData] = useState({displayName: '', email: '', password: '', employeeNumber: '', office: ''});
 
   // Fetch data from Django API
+<<<<<<< Updated upstream
     useEffect(() => {
+=======
+  useEffect(() => {
+>>>>>>> Stashed changes
     fetchTamanList();
     fetchMasterDaerah();
     fetchFilterPresets(); // VIS-03
@@ -965,7 +1256,11 @@ export default function SistemPengurusanTaman() {
     }
   };
 
+<<<<<<< Updated upstream
     // VIS-03 — saved filter presets
+=======
+  // VIS-03 — saved filter presets
+>>>>>>> Stashed changes
   const fetchFilterPresets = async () => {
     if (!getToken()) return;
     try {
@@ -1099,6 +1394,42 @@ export default function SistemPengurusanTaman() {
     }
   };
 
+<<<<<<< Updated upstream
+=======
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [chatMessages, chatLoading]);
+
+  const appendChatMessage = (message) => {
+    setChatMessages((prev) => [...prev, message]);
+  };
+
+  const sendChatMessage = async (text) => {
+    if (!text.trim()) return;
+    appendChatMessage({ role: 'user', content: text.trim() });
+    setChatInput('');
+    setChatLoading(true);
+
+    try {
+      const answer = await getBotReply(text.trim(), tamanList);
+      appendChatMessage({ role: 'assistant', content: answer });
+    } catch (error) {
+      appendChatMessage({ role: 'assistant', content: 'Maaf, terdapat masalah semasa memproses soalan. Sila cuba lagi.' });
+      console.error(error);
+    } finally {
+      setChatLoading(false);
+      setChatOpen(true);
+    }
+  };
+
+  const handleChatSubmit = async (event) => {
+    event.preventDefault();
+    await sendChatMessage(chatInput);
+  };
+
+>>>>>>> Stashed changes
   // --- FUNGSI EKSPORT (MODUL 3) ---
   const handleExportCSV = () => {
     const headers = ['ID', 'Nama Taman', 'Lokasi', 'Daerah', 'Keluasan (Ekar)', 'Jenis', 'PBT', 'Tandas', 'Playground', 'Parking', 'Surau', 'Deskripsi'];
@@ -1322,6 +1653,10 @@ export default function SistemPengurusanTaman() {
   };
 
   // --- FILTER & SEARCH LOGIC (MODUL 3) ---
+<<<<<<< Updated upstream
+=======
+
+>>>>>>> Stashed changes
   // VIS-03: validation for the area / date ranges
   const areaRangeInvalid = (
     (filterMinArea && isNaN(parseFloat(filterMinArea))) ||
@@ -1685,7 +2020,11 @@ export default function SistemPengurusanTaman() {
                     <span className="text-slate-600">{KEMUDAHAN_LABELS[key]}</span>
                   </label>
                 ))}
+<<<<<<< Updated upstream
                   {(searchQuery || filterDaerah || filterJenis || filterPBT || scoreFilter || scoreSort ||
+=======
+                {(searchQuery || filterDaerah || filterJenis || filterPBT || scoreFilter || scoreSort ||
+>>>>>>> Stashed changes
                   filterMinArea || filterMaxArea || filterUpdatedFrom || filterUpdatedTo ||
                   Object.values(filterKemudahan).some(Boolean)) && (
                   <button 
@@ -1703,6 +2042,10 @@ export default function SistemPengurusanTaman() {
                   </button>
                 )}
               </div>
+<<<<<<< Updated upstream
+=======
+            </div>
+>>>>>>> Stashed changes
 
                             {/* VIS-03: Tapisan berbilang kriteria (keluasan & tarikh kemas kini) */}
               <div className="flex flex-wrap items-end gap-4 pt-3 border-t border-slate-100">
@@ -1764,11 +2107,17 @@ export default function SistemPengurusanTaman() {
                 />
               </div>
 
+<<<<<<< Updated upstream
               {/* VIS-03: kiraan padanan masa nyata */}
               <div className="pt-3 border-t border-slate-100 text-sm text-slate-600">
                 <span className="font-semibold text-blue-700">{filteredTaman.length}</span> taman dipadankan
               </div>
 
+=======
+            {/* VIS-03: kiraan padanan masa nyata */}
+            <div className="pt-3 border-t border-slate-100 text-sm text-slate-600">
+              <span className="font-semibold text-blue-700">{filteredTaman.length}</span> taman dipadankan
+>>>>>>> Stashed changes
             </div>
 
             {/* Bulk Action Bar */}
@@ -2197,6 +2546,21 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
   const [selectedMainCover, setSelectedMainCover] = useState(null);
   const [showMainCoverSelection, setShowMainCoverSelection] = useState(false);
   const errorRef = useRef(null);
+<<<<<<< Updated upstream
+=======
+
+  // Pautan "betulkan" daripada panel kelengkapan.
+  useEffect(() => {
+    if (!section) return undefined;
+    const id = section === 'record' ? 'form-basic' : `form-${section}`;
+    const timer = setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+    return () => clearTimeout(timer);
+  }, [section]);
+
+  useEffect(() => {
+    if (errors.length) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [errors]);
+>>>>>>> Stashed changes
 
   // Pautan "betulkan" daripada panel kelengkapan.
   useEffect(() => {
@@ -2215,6 +2579,20 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
+<<<<<<< Updated upstream
+=======
+  // Pilih daerah → auto-isi PBT yang sepadan (elak PBT & daerah tak sepadan)
+  const pbtForDaerah = (daerah) => {
+    const code = PBT_DAERAH_MAP[(daerah || '').trim()];
+    const pbt = SENARAI_PBT.find(p => p.code === code);
+    return pbt ? pbt.fullName : '';
+  };
+  const handleDaerahChange = (e) => {
+    const nilai = e.target.value;
+    setFormData(prev => ({ ...prev, daerah: nilai, PBT: pbtForDaerah(nilai) }));
+  };
+
+>>>>>>> Stashed changes
   const handleFileSelect = (e) => {
     const files = Array.from(e.target.files);
     setSelectedFiles(prev => [...prev, ...files]);
@@ -2382,7 +2760,11 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">Daerah <span className="text-red-500">*</span></label>
+<<<<<<< Updated upstream
               <select required name="daerah" value={formData.daerah} onChange={handleChange} disabled={Boolean(ownDistrict)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
+=======
+                            <select required name="daerah" value={formData.daerah || lockedDaerah} onChange={handleDaerahChange} disabled={Boolean(lockedDaerah)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
+>>>>>>> Stashed changes
                 <option value="" disabled>Pilih Daerah</option>
                 {withCurrent(daerahList.length ? daerahList : SENARAI_DAERAH, formData.daerah).map(d => <option key={d} value={d}>{d}</option>)}
               </select>
@@ -2400,10 +2782,21 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">PBT</label>
+<<<<<<< Updated upstream
               <select name="PBT" value={formData.PBT} onChange={handleChange} disabled={Boolean(ownPBT)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
                 <option value="">Pilih PBT</option>
                 {formData.PBT && !SENARAI_PBT.some(p => p.fullName === formData.PBT) && <option value={formData.PBT}>{formData.PBT}</option>}
                 {SENARAI_PBT.map(pbt => <option key={pbt.code} value={pbt.fullName}>{pbt.fullName}</option>)}
+=======
+                            <select name="PBT" value={formData.PBT || ownPBT} onChange={handleChange} disabled={Boolean(ownPBT)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
+                                <option value="">Pilih PBT</option>
+                {formData.PBT && !SENARAI_PBT.some(p => p.fullName === formData.PBT) && <option value={formData.PBT}>{formData.PBT}</option>}
+                {SENARAI_PBT.filter((pbt) => {
+                  if (!formData.daerah) return true;
+                  const mappedDaerah = Object.entries(PBT_DAERAH_MAP).find(([, code]) => code === pbt.code)?.[0];
+                  return mappedDaerah === formData.daerah || pbt.fullName === formData.PBT;
+                }).map(pbt => <option key={pbt.code} value={pbt.fullName}>{pbt.fullName}</option>)}
+>>>>>>> Stashed changes
               </select>
             </div>
             <div id="form-coordinates" className="space-y-1 scroll-mt-6">
@@ -3650,11 +4043,16 @@ const PBT_LOGOS = {
     <>
     
     <div id="dashboard-report" className="space-y-8">
+<<<<<<< Updated upstream
       <div className="flex items-center justify-between pb-6 border-b border-slate-200">
+=======
+            <div className="flex items-center justify-between pb-6 border-b border-slate-200">
+>>>>>>> Stashed changes
         <div>
           <h2 className="text-xl font-semibold text-slate-900 tracking-tight">{selectedPBT.fullName}</h2>
           <p className="text-sm text-slate-500 mt-1">Laporan & Analitik Data</p>
         </div>
+<<<<<<< Updated upstream
 
         <div className="flex items-center gap-2">
 
@@ -3709,10 +4107,37 @@ const PBT_LOGOS = {
 
       {/* VIS-01 — customizable drag-and-drop dashboard */}
       <DashboardWidgets />
+=======
+        <div className="flex items-center gap-2">
+          <button
+            onClick={generatePDFReport}
+            className="bg-blue-600 text-white px-4 py-2 text-sm font-medium hover:bg-blue-700 transition-colors"
+          >
+            Jana PDF Report
+          </button>
+          <button
+            onClick={() => {
+              setSelectedPBT(null);
+              setAiInsights("");
+            }}
+            className="flex items-center space-x-2 bg-slate-100 text-slate-700 px-4 py-2 text-sm font-medium hover:bg-slate-200 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Kembali ke Senarai PBT</span>
+          </button>
+        </div>
+      </div>
+>>>>>>> Stashed changes
 
       {/* VIS-02 — facility condition & maintenance priority */}
       <ConditionPanel />
 
+<<<<<<< Updated upstream
+=======
+          {/* VIS-02 — facility condition & maintenance priority (this daerah only) */}
+          <ConditionPanel selectedPBT={selectedPBT} />
+
+>>>>>>> Stashed changes
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Carta Bar Mudah: Taburan Mengikut Daerah */}
         <div className="bg-white p-6 border border-slate-200">
@@ -3735,8 +4160,13 @@ const PBT_LOGOS = {
             {taburanDaerah.length === 0 && <p className="text-slate-400 text-center py-4 text-sm">Tiada data direkodkan.</p>}
           </div>
           <div className="mt-8">
+<<<<<<< Updated upstream
   <Bar data={daerahChartData} />
 </div>
+=======
+            <Bar data={keluasanChartData} />
+          </div>
+>>>>>>> Stashed changes
         </div>
 
         {/* Taburan Mengikut Jenis */}
