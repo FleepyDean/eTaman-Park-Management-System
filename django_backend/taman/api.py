@@ -1,6 +1,6 @@
-import json
 from datetime import date
 from decimal import Decimal, InvalidOperation
+import json
 from django.db import transaction
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
@@ -122,31 +122,45 @@ def api_list_taman(request):
         if request.GET.get(facility) == '1':
             query = query.filter(**{facility: True})
 
-    # Visualization and Analytics subsystem (VIS-03): keluasan & tarikh kemas kini
+    # Visualization and Analytics subsystem (VIS-03): area and update-date filters.
     area_min = request.GET.get('min_area', '').strip()
     area_max = request.GET.get('max_area', '').strip()
+
     if area_min or area_max:
         try:
-            values = [Decimal(v) for v in (area_min, area_max) if v]
-        except InvalidOperation:
+            min_value = Decimal(area_min) if area_min else None
+            max_value = Decimal(area_max) if area_max else None
+        except (InvalidOperation, ValueError):
             return error_response('min_area dan max_area mestilah nombor yang sah.')
-        if any(v < 0 for v in values):
-            return error_response('min_area dan max_area tidak boleh negatif.')
-        if area_min and area_max and values[0] > values[1]:
+
+        if any(
+            value is not None and (not value.is_finite() or value < 0)
+            for value in (min_value, max_value)
+        ):
+            return error_response('min_area dan max_area mestilah nombor positif yang sah.')
+
+        if (
+            min_value is not None
+            and max_value is not None
+            and min_value > max_value
+        ):
             return error_response('min_area tidak boleh lebih besar daripada max_area.')
-        if area_min:
-            query = query.filter(keluasan__gte=values[0])
-        if area_max:
-            query = query.filter(keluasan__lte=values[1])
+
+        if min_value is not None:
+            query = query.filter(keluasan__gte=min_value)
+        if max_value is not None:
+            query = query.filter(keluasan__lte=max_value)
 
     updated_from = request.GET.get('updated_from', '').strip()
     updated_to = request.GET.get('updated_to', '').strip()
+
     for label, value in (('updated_from', updated_from), ('updated_to', updated_to)):
         if value:
             try:
                 date.fromisoformat(value)
             except ValueError:
                 return error_response(f'{label} mestilah tarikh yang sah (YYYY-MM-DD).')
+
     if updated_from and updated_to and updated_from > updated_to:
         return error_response('updated_from tidak boleh lewat daripada updated_to.')
     if updated_from:
@@ -480,11 +494,14 @@ def api_set_main_cover(request, pk, image_id):
             'error': str(e)
         }, status=400)
 
-# --- Visualization and Analytics subsystem (VIS-01, VIS-03) ---
+# =====================================================================
+# Visualization and Analytics subsystem (VIS-01 and VIS-03)
+# =====================================================================
+
 DEFAULT_WIDGETS = [
-    {'widget_key': 'jumlah_taman', 'position': 0, 'is_visible': True},
-    {'widget_key': 'jumlah_keluasan', 'position': 1, 'is_visible': True},
-    {'widget_key': 'daerah_tertinggi', 'position': 2, 'is_visible': True},
+    {'widget_key': 'park_stats', 'position': 0, 'is_visible': True},
+    {'widget_key': 'facility_dist', 'position': 1, 'is_visible': True},
+    {'widget_key': 'district_overview', 'position': 2, 'is_visible': True},
 ]
 
 
@@ -492,17 +509,16 @@ DEFAULT_WIDGETS = [
 @require_http_methods(["GET"])
 @require_user
 def api_dashboard_layout(request):
-    """Current user's dashboard widget order/visibility for one scope, or the default layout.
-
-    `scope` is the PBT/district code (for example MBJB). Without it the
-    'default' scope is used.
-    """
+    """Return the current user's dashboard widget order and visibility."""
     user = get_api_user(request)
-    scope = (request.GET.get('scope') or 'default').strip()
-    rows = UserDashboardLayout.objects.filter(user=user, scope=scope).order_by('position', 'id')
+    rows = UserDashboardLayout.objects.filter(user=user).order_by('position', 'id')
     layout = [
-        {'widget_key': r.widget_key, 'position': r.position, 'is_visible': r.is_visible}
-        for r in rows
+        {
+            'widget_key': row.widget_key,
+            'position': row.position,
+            'is_visible': row.is_visible,
+        }
+        for row in rows
     ]
     return JsonResponse({'success': True, 'data': layout or DEFAULT_WIDGETS})
 
@@ -511,77 +527,132 @@ def api_dashboard_layout(request):
 @require_http_methods(["PUT"])
 @require_user
 def api_dashboard_layout_save(request):
-    """Replace the whole layout of the current user for one scope.
+    """Replace the current user's dashboard layout.
 
-    Body: {"widgets": [{"widget_key": "...", "position": 0, "is_visible": true}, ...],
-           "scope": "MBJB"}
-    `scope` is the PBT/district code; it defaults to 'default'.
+    Expected body:
+    {"widgets": [{"widget_key": "park_stats", "position": 0,
+                  "is_visible": true}]}
     """
     data = read_json(request)
-    if data is None or not isinstance(data.get('widgets'), list):
+    if data is None or not isinstance(data, dict) or not isinstance(data.get('widgets'), list):
         return error_response('Widgets tidak sah.')
-    scope = (data.get('scope') or 'default').strip()
-    if len(scope) > 60:
-        return error_response('scope tidak sah.')
+
     widgets = []
+    seen_keys = set()
+
     for index, item in enumerate(data['widgets']):
+        if not isinstance(item, dict):
+            return error_response('Format widget tidak sah.')
+
         key = (item.get('widget_key') or '').strip()
         if not key or len(key) > 60:
             return error_response('widget_key tidak sah.')
+        if key in seen_keys:
+            return error_response('widget_key tidak boleh berulang.')
+        seen_keys.add(key)
+
         position = item.get('position')
-        if not isinstance(position, int) or position < 0:
+        if isinstance(position, bool) or not isinstance(position, int) or position < 0:
             position = index
+
         widgets.append((key, position, bool(item.get('is_visible', True))))
+
     user = get_api_user(request)
     with transaction.atomic():
-        UserDashboardLayout.objects.filter(user=user, scope=scope).delete()
+        UserDashboardLayout.objects.filter(user=user).delete()
         UserDashboardLayout.objects.bulk_create([
-            UserDashboardLayout(user=user, widget_key=k, position=p, is_visible=v, scope=scope)
-            for k, p, v in widgets
+            UserDashboardLayout(
+                user=user,
+                widget_key=key,
+                position=position,
+                is_visible=visible,
+            )
+            for key, position, visible in widgets
         ])
-    return JsonResponse({'success': True, 'data': widgets})
+
+    return JsonResponse({
+        'success': True,
+        'data': [
+            {
+                'widget_key': key,
+                'position': position,
+                'is_visible': visible,
+            }
+            for key, position, visible in widgets
+        ],
+    })
 
 
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
 @require_user
 def api_filter_presets(request):
-    """List the current user's saved filter presets (GET) or create/update one (POST)."""
+    """List the current user's saved presets (GET) or create/update one (POST)."""
     user = get_api_user(request)
+
     if request.method == "GET":
         rows = FilterPreset.objects.filter(user=user)
-        return JsonResponse({'success': True, 'data': [
-            {'id': r.id, 'name': r.name, 'criteria': r.criteria,
-             'created_at': r.created_at.isoformat()}
-            for r in rows
-        ]})
+        return JsonResponse({
+            'success': True,
+            'data': [
+                {
+                    'id': row.id,
+                    'name': row.name,
+                    'criteria': row.criteria,
+                    'created_at': row.created_at.isoformat(),
+                }
+                for row in rows
+            ],
+        })
 
     data = read_json(request)
-    if data is None:
+    if data is None or not isinstance(data, dict):
         return error_response('JSON tidak sah.')
+
     name = (data.get('name') or '').strip()
     criteria = data.get('criteria')
+
     if not name or len(name) > 120:
         return error_response('Nama preset diperlukan (maksimum 120 aksara).')
     if not isinstance(criteria, dict):
         return error_response('Kriteria preset mesti objek JSON.')
+
     existing = FilterPreset.objects.filter(user=user, name=name).first()
     if existing:
         existing.criteria = criteria
         existing.save(update_fields=['criteria'])
-        return JsonResponse({'success': True, 'data': {
-            'id': existing.id, 'name': name, 'criteria': criteria}})
+        return JsonResponse({
+            'success': True,
+            'data': {
+                'id': existing.id,
+                'name': existing.name,
+                'criteria': existing.criteria,
+            },
+        })
+
     row = FilterPreset.objects.create(user=user, name=name, criteria=criteria)
-    return JsonResponse({'success': True, 'data': {
-        'id': row.id, 'name': name, 'criteria': criteria}})
+    return JsonResponse({
+        'success': True,
+        'data': {
+            'id': row.id,
+            'name': row.name,
+            'criteria': row.criteria,
+        },
+    }, status=201)
 
 
 @csrf_exempt
 @require_http_methods(["DELETE"])
 @require_user
 def api_filter_preset_delete(request, pk):
-    """Delete one preset owned by the current user."""
-    deleted, _ = FilterPreset.objects.filter(pk=pk, user=get_api_user(request)).delete()
+    """Delete one saved filter preset belonging to the current user."""
+    deleted, _ = FilterPreset.objects.filter(
+        pk=pk,
+        user=get_api_user(request),
+    ).delete()
+
     if not deleted:
         return error_response('Preset tidak ditemukan.', 404)
+
     return JsonResponse({'success': True})
+

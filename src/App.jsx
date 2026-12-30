@@ -31,214 +31,20 @@ import BoundaryEditor from './map/BoundaryEditor';
 import { EMPTY_MAP_FILTERS } from './map/filters';
 import ParkLocationMap from './map/ParkLocationMap';
 import ParkMapExplorer from './map/ParkMapExplorer';
+import AIChatbot from './components/AIChatbot';
+import TemplateManagement from './template/TemplateManagement';
 
-// --- UTILITI API GEMINI ---
+// --- AI requests go through Django; no Gemini key is exposed in the browser. ---
 const callGeminiAPI = async (prompt) => {
-  const apiKey = "";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
-  const payload = {
-    contents: [{ parts: [{ text: prompt }] }]
-  };
-
-  let retries = 5;
-  let delay = 1000;
-
-  while (retries > 0) {
-    try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      
-      if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-      
-      const result = await response.json();
-      return result.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    } catch (error) {
-      retries--;
-      if (retries === 0) {
-        console.error("Gemini API Error:", error);
-        throw new Error("Gagal menyambung ke pelayan AI. Sila cuba lagi.");
-      }
-      await new Promise(res => setTimeout(res, delay));
-      delay *= 2;
-    }
-  }
+  const result = await apiJson('/api/ai/admin-generate/', { method: 'POST', json: { prompt } });
+  return result.answer || '';
 };
 
-const FACILITIES = ['tandas', 'surau', 'playground', 'parking'];
 const KEMUDAHAN_LABELS = {
   tandas: 'Tandas',
   playground: 'Taman Permainan',
   parking: 'Tempat Letak Kereta',
   surau: 'Surau / Tempat Ibadat'
-};
-const JENIS_TAMAN_AI = ['taman tempatan', 'taman rekreasi', 'taman botani', 'taman awam', 'taman bandar', 'hutan bandar', 'taman'];
-const PBT_LOOKUP = [
-  { code: 'MBJB', names: ['mbjb', 'majlis bandaraya johor bahru'] },
-  { code: 'MBIP', names: ['mbip', 'majlis bandaraya iskandar puteri'] },
-  { code: 'MBPG', names: ['mbpg', 'majlis bandaraya pasir gudang'] },
-  { code: 'MPBP', names: ['mpbp', 'majlis perbandaran batu pahat'] },
-  { code: 'MPKluang', names: ['mpkluang', 'majlis perbandaran kluang'] },
-  { code: 'MPMuar', names: ['mpmuar', 'majlis perbandaran muar'] },
-  { code: 'MPKulai', names: ['mpkulai', 'majlis perbandaran kulai'] },
-  { code: 'MPSegamat', names: ['mpsegamat', 'majlis perbandaran segamat'] },
-  { code: 'MPPengerang', names: ['mppengerang', 'majlis perbandaran pengerang'] },
-  { code: 'MPPn', names: ['mppn', 'majlis perbandaran pontian'] },
-  { code: 'MDKT', names: ['mdkt', 'majlis daerah kota tinggi'] },
-  { code: 'MDLabis', names: ['mdlabis', 'majlis daerah labis'] },
-  { code: 'MDMersing', names: ['mdmersing', 'majlis daerah mersing'] },
-  { code: 'MDSR', names: ['mdsr', 'majlis daerah simpang renggam'] },
-  { code: 'MDTangkak', names: ['mdtangkak', 'majlis daerah tangkak'] },
-  { code: 'MDYP', names: ['mdyp', 'majlis daerah yong peng'] }
-];
-
-const QUICK_SUGGESTIONS = [
-  'Berapa jumlah taman yang ada?',
-  'Taman MBJB dengan parking',
-  'Taman yang ada surau dan tandas',
-  'Senarai taman rekreasi',
-  'Apa kemudahan di Taman Merdeka?'
-];
-
-const formatFacilityText = (kemudahan) => {
-  return FACILITIES
-    .filter(key => kemudahan?.[key])
-    .map(item => item === 'parking' ? 'parking' : item)
-    .join(', ');
-};
-
-const formatParkCard = (taman) => {
-  const facilities = formatFacilityText(taman.kemudahan);
-  return `• ${taman.nama} (${taman.daerah}) — ${taman.jenis}${facilities ? `, kemudahan: ${facilities}` : ''}`;
-};
-
-const buildParkSummary = (filtered) => {
-  if (!filtered.length) return 'Maaf, tiada taman yang sepadan dengan kriteria tersebut dalam sistem.';
-  const lines = filtered.slice(0, 6).map(formatParkCard);
-  const more = filtered.length > 6 ? `\nDan ${filtered.length - 6} taman lagi memenuhi kriteria.` : '';
-  return `${filtered.length} taman ditemui:\n${lines.join('\n')}${more}`;
-};
-
-const findPBTMatches = (query) => {
-  const match = PBT_LOOKUP.find((item) => item.names.some(name => query.includes(name)));
-  return match ? [match.code] : [];
-};
-
-const findJenisMatch = (query) => {
-  return JENIS_TAMAN_AI.find((jenis) => query.includes(jenis));
-};
-
-const parseFacilityFilters = (query) => {
-  const filters = {};
-  FACILITIES.forEach((facility) => {
-    if (!query.includes(facility)) return;
-    const negativePattern = new RegExp(`(?:tidak ada|tiada|tanpa)\\s+${facility}|${facility}\\s+(?:tidak ada|tiada|tanpa)`, 'i');
-    filters[facility] = !negativePattern.test(query);
-  });
-  return filters;
-};
-
-const filterTamanList = (tamanList, query) => {
-  const normalized = query.toLowerCase();
-  const facilityFilters = parseFacilityFilters(normalized);
-  const pbtCodes = findPBTMatches(normalized);
-  const jenisFilter = findJenisMatch(normalized);
-
-  return tamanList.filter((taman) => {
-    const facilityMatch = Object.entries(facilityFilters).every(([key, required]) => {
-      return required ? taman.kemudahan?.[key] : !taman.kemudahan?.[key];
-    });
-    const pbtMatch = pbtCodes.length
-      ? pbtCodes.includes(taman.PBT) || pbtCodes.some(code => taman.PBT?.toLowerCase().includes(code.toLowerCase()))
-      : true;
-    const jenisMatch = jenisFilter ? taman.jenis.toLowerCase().includes(jenisFilter) : true;
-    return facilityMatch && pbtMatch && jenisMatch;
-  });
-};
-
-const callOpenAIReply = async (userText, tamanList) => {
-  const OPENAI_KEY = import.meta.env.VITE_OPENAI_API_KEY;
-  if (!OPENAI_KEY) return '';
-  const prompt = `Kamu ialah chatbot untuk sistem pengurusan taman. Jawab dalam Bahasa Melayu sahaja. Gunakan data taman berikut:\n${tamanList.map((t) => `${t.nama} | ${t.daerah} | ${t.jenis} | PBT: ${t.PBT} | kemudahan: ${formatFacilityText(t.kemudahan)}`).join('\n')}\n\nSoalan: ${userText}`;
-
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${OPENAI_KEY}`
-    },
-    body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      messages: [
-        { role: 'system', content: 'Anda adalah pembantu Bahasa Melayu untuk sistem pengurusan taman. Gunakan maklumat taman yang tersedia dan jawab secara langsung.' },
-        { role: 'user', content: prompt }
-      ],
-      temperature: 0.3,
-      max_tokens: 350
-    })
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    console.error('OpenAI error', errorText);
-    return '';
-  }
-
-  const result = await response.json();
-  return result.choices?.[0]?.message?.content?.trim() || '';
-};
-
-export async function getBotReply(userText, tamanList = []) {
-  const normalized = userText.trim().toLowerCase();
-  const countRequest = /berapa|jumlah|berapa banyak/.test(normalized);
-  const hasTamanKeyword = /taman|rekreasi|botani|awam|bandar|hutan/i.test(normalized);
-  const facilityFilters = parseFacilityFilters(normalized);
-  const pbtCodes = findPBTMatches(normalized);
-  const jenisFilter = findJenisMatch(normalized);
-  const filteredByName = tamanList.filter((taman) => normalized.includes(taman.nama.toLowerCase()));
-
-  if (filteredByName.length > 0 && /apa|kemudahan|deskripsi|ciri|info/.test(normalized)) {
-    const descriptions = filteredByName.map((taman) => `• ${taman.nama} (${taman.daerah}): ${taman.deskripsi || 'Tiada deskripsi tersedia.'}`).join('\n');
-    return `Berikut ialah ringkasan taman yang anda tanya:\n${descriptions}`;
-  }
-
-  if (pbtCodes.length || Object.keys(facilityFilters).length || jenisFilter) {
-    const filtered = filterTamanList(tamanList, normalized);
-    if (!filtered.length) {
-      return 'Maaf, saya tidak menemui taman yang sepadan dengan kriteria tersebut. Sila cuba dengan kriteria lain atau semak ejaan PBT / kemudahan anda.';
-    }
-    if (countRequest) {
-      if (pbtCodes.length) {
-        return `Terdapat ${filtered.length} taman di bawah PBT ${pbtCodes.join(', ')}.`;
-      }
-      if (Object.keys(facilityFilters).length) {
-        const facilityText = Object.entries(facilityFilters)
-          .filter(([, value]) => value)
-          .map(([key]) => key)
-          .join(' dan ');
-        return `Terdapat ${filtered.length} taman yang mempunyai ${facilityText}.\n${buildParkSummary(filtered)}`;
-      }
-      if (jenisFilter) {
-        return `Terdapat ${filtered.length} ${jenisFilter} dalam sistem.\n${buildParkSummary(filtered)}`;
-      }
-    }
-    return buildParkSummary(filtered);
-  }
-
-  if (hasTamanKeyword && countRequest) {
-    return `Jumlah taman dalam sistem adalah ${tamanList.length}. Anda boleh tanya tentang PBT, kemudahan, atau jenis taman.`;
-  }
-
-  if (hasTamanKeyword) {
-    const filtered = filterTamanList(tamanList, normalized);
-    if (filtered.length) {
-      return buildParkSummary(filtered);
-    }
-  }
-
-  return `Saya ialah pembantu eTaman. Anda boleh bertanya tentang jumlah taman, PBT tertentu seperti MBJB, atau kemudahan seperti tandas, surau, playground, parking. Contoh: "Taman yang ada surau" atau "Berapa banyak taman MBJB?"`;
 };
 
 // --- DATA AWAL (MOCK DATA) ---
@@ -356,20 +162,6 @@ const initialData = [
 ];
 
 const SENARAI_DAERAH = ['Johor Bahru', 'Kluang', 'Batu Pahat', 'Muar', 'Kulai', 'Kota Tinggi', 'Segamat', 'Pontian', 'Mersing', 'Tangkak'];
-
-// Padanan daerah → PBT (auto-isi PBT apabila daerah dipilih)
-const PBT_DAERAH_MAP = {
-  'Johor Bahru': 'MBJB',
-  'Kluang': 'MPKluang',
-  'Batu Pahat': 'MPBP',
-  'Muar': 'MPMuar',
-  'Kulai': 'MPKulai',
-  'Kota Tinggi': 'MDKT',
-  'Segamat': 'MPSegamat',
-  'Pontian': 'MPPn',
-  'Mersing': 'MDMersing',
-  'Tangkak': 'MDTangkak',
-};
 const JENIS_TAMAN = ['Lot Permainan', 'Padang Permainan', 'Taman Kejiranan', 'Taman Tempatan', 'Taman Bandaran', 'Taman Wilayah', 'Taman Nasional'];
 
 // source: https://jkt.kpkt.gov.my/data-pbt-senarai_pbt/
@@ -1133,14 +925,6 @@ export default function SistemPengurusanTaman() {
   // Toast State
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
 
-  // Chatbot State
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatMessages, setChatMessages] = useState([
-    { role: 'assistant', content: 'Hai! Saya Chatbot eTaman. Tanyakan tentang jumlah taman, PBT atau kemudahan.' }
-  ]);
-  const [chatInput, setChatInput] = useState('');
-  const [chatLoading, setChatLoading] = useState(false);
-  const chatScrollRef = useRef(null);
 
   // Filter & Search State
   const [searchQuery, setSearchQuery] = useState('');
@@ -1150,7 +934,8 @@ export default function SistemPengurusanTaman() {
   const [filterKemudahan, setFilterKemudahan] = useState({
     tandas: false, playground: false, parking: false, surau: false
   });
-  // VIS-03: tapisan berbilang kriteria + preset
+
+    // VIS-03: tapisan berbilang kriteria + preset
   const [filterMinArea, setFilterMinArea] = useState('');
   const [filterMaxArea, setFilterMaxArea] = useState('');
   const [filterUpdatedFrom, setFilterUpdatedFrom] = useState('');
@@ -1162,6 +947,9 @@ export default function SistemPengurusanTaman() {
   // Import State
   const [isImporting, setIsImporting] = useState(false);
   const [importingTaman, setImportingTaman] = useState([]);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [importContext, setImportContext] = useState({});
+  const [showTemplateManagement, setShowTemplateManagement] = useState(false);
 
   // Bulk Selection State
   const [selectedIds, setSelectedIds] = useState([]);
@@ -1175,7 +963,7 @@ export default function SistemPengurusanTaman() {
   const [profileFormData, setProfileFormData] = useState({displayName: '', email: '', password: '', employeeNumber: '', office: ''});
 
   // Fetch data from Django API
-  useEffect(() => {
+    useEffect(() => {
     fetchTamanList();
     fetchMasterDaerah();
     fetchFilterPresets(); // VIS-03
@@ -1216,7 +1004,7 @@ export default function SistemPengurusanTaman() {
     }
   };
 
-  // VIS-03 — saved filter presets
+    // VIS-03 — saved filter presets
   const fetchFilterPresets = async () => {
     if (!getToken()) return;
     try {
@@ -1350,39 +1138,6 @@ export default function SistemPengurusanTaman() {
     }
   };
 
-  useEffect(() => {
-    if (chatScrollRef.current) {
-      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
-    }
-  }, [chatMessages, chatLoading]);
-
-  const appendChatMessage = (message) => {
-    setChatMessages((prev) => [...prev, message]);
-  };
-
-  const sendChatMessage = async (text) => {
-    if (!text.trim()) return;
-    appendChatMessage({ role: 'user', content: text.trim() });
-    setChatInput('');
-    setChatLoading(true);
-
-    try {
-      const answer = await getBotReply(text.trim(), tamanList);
-      appendChatMessage({ role: 'assistant', content: answer });
-    } catch (error) {
-      appendChatMessage({ role: 'assistant', content: 'Maaf, terdapat masalah semasa memproses soalan. Sila cuba lagi.' });
-      console.error(error);
-    } finally {
-      setChatLoading(false);
-      setChatOpen(true);
-    }
-  };
-
-  const handleChatSubmit = async (event) => {
-    event.preventDefault();
-    await sendChatMessage(chatInput);
-  };
-
   // --- FUNGSI EKSPORT (MODUL 3) ---
   const handleExportCSV = () => {
     const headers = ['ID', 'Nama Taman', 'Lokasi', 'Daerah', 'Keluasan (Ekar)', 'Jenis', 'PBT', 'Tandas', 'Playground', 'Parking', 'Surau', 'Deskripsi'];
@@ -1406,75 +1161,99 @@ export default function SistemPengurusanTaman() {
     document.body.removeChild(link);
   };
 
-  // --- FUNGSI IMPORT ---
+  // --- FUNGSI IMPORT (AD2: structured workbook + full park profile) ---
   const handleImportFile = (e) => {
-    const file = e.target.files[0];
+    const file = e?.target?.files?.[0] || e;
     if (!file) return;
-
+    setImportDialogOpen(false);
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
-        let data = [];
-        
-        if (file.name.endsWith('.csv')) {
-          // Parse CSV
-          Papa.parse(event.target.result, {
-            header: true,
-            complete: (results) => {
-              data = results.data.filter(row => row['Nama Taman'] || row.nama); // Filter empty rows
-            },
-            error: (error) => {
-              alert('Ralat membaca fail CSV: ' + error.message);
-            }
-          });
-        } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
-          // Parse Excel
-          const workbook = XLSX.read(event.target.result, { type: 'binary' });
-          const worksheet = workbook.Sheets[workbook.SheetNames[0]];
-          data = XLSX.utils.sheet_to_json(worksheet).filter(row => row['Nama Taman'] || row.nama);
+        let parkRows = [];
+        let facilityRows = [];
+        let sheetNames = [];
+        let sourceColumns = [];
+        if (/\.csv$/i.test(file.name)) {
+          const parsed = Papa.parse(event.target.result, { header: true, skipEmptyLines: true });
+          parkRows = parsed.data;
+          sheetNames = ['CSV'];
+          sourceColumns = parsed.meta?.fields || Object.keys(parkRows[0] || {});
+        } else if (/\.(xlsx|xls)$/i.test(file.name)) {
+          const workbook = XLSX.read(event.target.result, { type: 'array', cellDates: true });
+          sheetNames = workbook.SheetNames;
+          const parkSheetName = workbook.SheetNames.find(n => ['Taman', 'Park', 'Maklumat Taman'].includes(n.trim())) || workbook.SheetNames[0];
+          parkRows = XLSX.utils.sheet_to_json(workbook.Sheets[parkSheetName], { defval: '' });
+          sourceColumns = Object.keys(parkRows[0] || {});
+          const facilitySheetName = workbook.SheetNames.find(n => ['Kemudahan', 'Facilities', 'Rekod Kemudahan'].includes(n.trim()));
+          if (facilitySheetName) facilityRows = XLSX.utils.sheet_to_json(workbook.Sheets[facilitySheetName], { defval: '' });
         } else {
-          alert('Sila muatnaik fail CSV atau Excel sahaja');
-          return;
+          alert('Sila muat naik fail CSV atau Excel (.xlsx/.xls).'); return;
         }
-
-        // Convert data to taman format
-        const convertedTaman = data.map((row, idx) => ({
-          tempId: `temp_${idx}_${Date.now()}`, // Temporary ID for import
-          nama: row['Nama Taman'] || row.nama || '',
-          lokasi: row['Lokasi'] || row.lokasi || '',
-          daerah: row['Daerah'] || row.daerah || '',
-          keluasan: row['Keluasan (Ekar)'] || row.keluasan || '',
-          jenis: row['Jenis'] || row.jenis || 'Taman Awam',
-          PBT: row['PBT'] || row.PBT || '',
-          kemudahan: {
-            tandas: (row['Tandas'] || row.tandas || '').toLowerCase() === 'ya',
-            playground: (row['Playground'] || row.playground || '').toLowerCase() === 'ya',
-            parking: (row['Parking'] || row.parking || '').toLowerCase() === 'ya',
-            surau: (row['Surau'] || row.surau || '').toLowerCase() === 'ya'
-          },
-          deskripsi: row['Deskripsi'] || row.deskripsi || '',
-          images: [],
-          importMainCoverIndex: null
-        }));
-
-        if (convertedTaman.length === 0) {
-          alert('Fail yang muatnaik tidak mengandungi data yang sah');
-          return;
-        }
-
-        setImportingTaman(convertedTaman);
+        const normaliseHeader = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const pick = (row, keys, fallback = '') => {
+          for (const key of keys) if (row[key] !== undefined && row[key] !== null && String(row[key]).trim() !== '') return row[key];
+          const wanted = new Set(keys.map(normaliseHeader));
+          const actual = Object.keys(row).find(key => wanted.has(normaliseHeader(key)));
+          return actual && String(row[actual]).trim() !== '' ? row[actual] : fallback;
+        };
+        const yes = value => ['ya','yes','true','1','available'].includes(String(value).trim().toLowerCase());
+        const converted = parkRows.filter(r => pick(r, ['Nama Taman','nama','Park Name','Nama Park','Taman Name'])).map((row, idx) => {
+          const nama = String(pick(row, ['Nama Taman','nama','Park Name','Nama Park','Taman Name'])).trim();
+          const records = facilityRows.filter(f => String(pick(f, ['Nama Taman','Park Name','nama','Nama Park','Taman Name'])).trim().toLowerCase() === nama.toLowerCase()).map(f => ({
+            facility_type_id: Number(pick(f, ['ID Kemudahan','Facility ID','facility_type_id','ID Facility'], 0)) || null,
+            facility_type: String(pick(f, ['Jenis Kemudahan','Facility Type','Kemudahan','Nama Kemudahan'])).trim(),
+            quantity: Number(pick(f, ['Kuantiti','Quantity','Bilangan'], 1)) || 1,
+            condition: String(pick(f, ['Keadaan','Condition','Status Keadaan'], 'Baik')).trim(),
+            last_inspected: pick(f, ['Tarikh Pemeriksaan Terakhir','Last Inspected','last_inspected','Tarikh Pemeriksaan']),
+            remarks: String(pick(f, ['Catatan','Remarks','remarks','Nota'])).trim()
+          }));
+          let boundary = pick(row, ['Sempadan GeoJSON','Boundary GeoJSON','boundary_geojson']);
+          if (typeof boundary === 'string' && boundary.trim()) { try { boundary = JSON.parse(boundary); } catch { /* surfaced by validation */ } }
+          return {
+            tempId: `temp_${idx}_${Date.now()}`,
+            nama,
+            lokasi: String(pick(row, ['Lokasi / Alamat Lengkap','Lokasi','lokasi','Full Address','Address','Alamat'])).trim(),
+            daerah: String(pick(row, ['Daerah','daerah','District'])).trim(),
+            keluasan: pick(row, ['Keluasan (Ekar)','Keluasan','keluasan','Land Area (Acre)','Area (Acre)','Acres']),
+            jenis: String(pick(row, ['Jenis Taman','Jenis','jenis','Park Type','Type of Park'], 'Taman Awam')).trim(),
+            PBT: String(pick(row, ['PBT','PBT Code'])).trim(),
+            latitude: pick(row, ['Latitud','Latitude','latitude','Lat']),
+            longitude: pick(row, ['Longitud','Longitude','longitude','Long','Lng']),
+            boundary_geojson: boundary || null,
+            facility_records: records,
+            kemudahan: {
+              tandas: yes(pick(row, ['Tandas','Tandas Awam','tandas'])),
+              playground: yes(pick(row, ['Taman Permainan','Playground','playground'])),
+              parking: yes(pick(row, ['Tempat Letak Kereta','Parking','parking'])),
+              surau: yes(pick(row, ['Surau / Tempat Ibadat','Surau','surau']))
+            },
+            deskripsi: String(pick(row, ['Deskripsi Profil Taman','Deskripsi','deskripsi','Park Description','Description'])).trim(),
+            images: [], importMainCoverIndex: null
+          };
+        });
+        if (!converted.length) { alert('Tiada rekod taman dijumpai. Pastikan lajur "Nama Taman" wujud.'); return; }
+        const parserIssues = [];
+        converted.forEach((park, index) => {
+          if (!park.lokasi) parserIssues.push({ row: index + 2, field: 'Lokasi / Alamat', issue: 'Alamat belum diisi' });
+          if (!park.daerah) parserIssues.push({ row: index + 2, field: 'Daerah', issue: 'Daerah belum diisi' });
+          if (!park.PBT) parserIssues.push({ row: index + 2, field: 'PBT', issue: 'PBT belum diisi' });
+          if (park.keluasan !== '' && !Number.isFinite(Number(park.keluasan))) parserIssues.push({ row: index + 2, field: 'Keluasan', issue: 'Nilai keluasan bukan nombor' });
+          if (park.latitude !== '' && (Number(park.latitude) < -90 || Number(park.latitude) > 90)) parserIssues.push({ row: index + 2, field: 'Latitude', issue: 'Latitude di luar julat -90 hingga 90' });
+          if (park.longitude !== '' && (Number(park.longitude) < -180 || Number(park.longitude) > 180)) parserIssues.push({ row: index + 2, field: 'Longitude', issue: 'Longitude di luar julat -180 hingga 180' });
+          if (park.boundary_geojson && typeof park.boundary_geojson !== 'object') parserIssues.push({ row: index + 2, field: 'Boundary GeoJSON', issue: 'Format GeoJSON tidak sah' });
+        });
+        const recognised = new Set(['namataman','nama','parkname','namapark','tamanname','lokasialamatlengkap','lokasi','fullladdress','fulladdress','address','alamat','daerah','district','keluasanekar','keluasan','landareaacre','areaacre','acres','jenistaman','jenis','parktype','typeofpark','pbt','pbtcode','latitud','latitude','lat','longitud','longitude','long','lng','tandas','tandasma','tamanpermainan','playground','tempatletakkereta','parking','surautempatibadat','surau','deskripsiprofiltaman','deskripsi','parkdescription','description','sempadangeojson','boundarygeojson']);
+        const unmappedColumns = sourceColumns.filter(column => !recognised.has(normaliseHeader(column)));
+        setImportContext({ file_name: file.name, total_rows: parkRows.length, parsed_rows: converted.length, issues: parserIssues.slice(0, 80), unmapped_columns: unmappedColumns, sheet_names: sheetNames });
+        setImportingTaman(converted);
         setIsImporting(true);
       } catch (error) {
         console.error('Error parsing file:', error);
         alert('Ralat memproses fail: ' + error.message);
       }
     };
-
-    if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
-      reader.readAsArrayBuffer(file);
-    } else {
-      reader.readAsText(file);
-    }
+    if (/\.(xlsx|xls)$/i.test(file.name)) reader.readAsArrayBuffer(file); else reader.readAsText(file);
+    if (e?.target) e.target.value = '';
   };
 
   const handleConfirmImport = async () => {
@@ -1506,6 +1285,10 @@ export default function SistemPengurusanTaman() {
               keluasan: taman.keluasan,
               jenis: taman.jenis,
               PBT: taman.PBT,
+              latitude: taman.latitude || null,
+              longitude: taman.longitude || null,
+              boundary_geojson: taman.boundary_geojson || null,
+              facility_records: (taman.facility_records || []).filter(f => f.facility_type_id).map(f => ({ facility_type_id: Number(f.facility_type_id), quantity: Number(f.quantity), condition: f.condition, last_inspected: f.last_inspected || null, remarks: f.remarks || '' })),
               kemudahan: {
                 tandas: taman.kemudahan.tandas,
                 playground: taman.kemudahan.playground,
@@ -1578,7 +1361,6 @@ export default function SistemPengurusanTaman() {
   };
 
   // --- FILTER & SEARCH LOGIC (MODUL 3) ---
-
   // VIS-03: validation for the area / date ranges
   const areaRangeInvalid = (
     (filterMinArea && isNaN(parseFloat(filterMinArea))) ||
@@ -1594,13 +1376,14 @@ export default function SistemPengurusanTaman() {
   );
 
   const filteredTaman = useMemo(() => {
+    if (areaRangeInvalid || updatedRangeInvalid) return [];
     return tamanList.filter(t => {
-      const matchSearch = t.nama.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      const matchSearch = t.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           t.lokasi.toLowerCase().includes(searchQuery.toLowerCase());
       const matchDaerah = filterDaerah ? t.daerah === filterDaerah : true;
       const matchJenis = filterJenis ? t.jenis === filterJenis : true;
       const matchPBT = filterPBT ? (t.PBT === filterPBT || t.PBT === SENARAI_PBT.find(p => p.fullName === filterPBT)?.code) : true;
-      
+
       const matchTandas = filterKemudahan.tandas ? t.kemudahan.tandas : true;
       const matchPlayground = filterKemudahan.playground ? t.kemudahan.playground : true;
       const matchParking = filterKemudahan.parking ? t.kemudahan.parking : true;
@@ -1845,16 +1628,12 @@ export default function SistemPengurusanTaman() {
                 <button onClick={() => { setEditingId(null); setFormSection(null); setActiveTab('borang'); }} className="flex items-center space-x-2 bg-blue-700 text-white px-4 py-2 text-sm font-medium hover:bg-blue-800 transition-colors">
                   <Plus className="w-4 h-4" /> <span>Tambah Rekod</span>
                 </button>
-                <button onClick={() => document.getElementById('import-file-input').click()} className="flex items-center space-x-2 bg-slate-700 text-white px-4 py-2 text-sm font-medium hover:bg-slate-800 transition-colors">
+                <button onClick={() => setImportDialogOpen(true)} className="flex items-center space-x-2 bg-slate-700 text-white px-4 py-2 text-sm font-medium hover:bg-slate-800 transition-colors">
                   <Upload className="w-4 h-4" /> <span>Import</span>
                 </button>
-                <input 
-                  id="import-file-input" 
-                  type="file" 
-                  accept=".csv,.xlsx,.xls" 
-                  onChange={handleImportFile}
-                  className="hidden"
-                />
+                <button onClick={() => setShowTemplateManagement(true)} className="flex items-center space-x-2 bg-white text-slate-700 border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50 transition-colors">
+                  <Download className="w-4 h-4" /> <span>Template Import</span>
+                </button>
                 <button onClick={handleExportCSV} className="flex items-center space-x-2 bg-white text-slate-700 border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50 transition-colors">
                   <Download className="w-4 h-4" /> <span>Eksport</span>
                 </button>
@@ -1945,7 +1724,7 @@ export default function SistemPengurusanTaman() {
                     <span className="text-slate-600">{KEMUDAHAN_LABELS[key]}</span>
                   </label>
                 ))}
-                {(searchQuery || filterDaerah || filterJenis || filterPBT || scoreFilter || scoreSort ||
+                  {(searchQuery || filterDaerah || filterJenis || filterPBT || scoreFilter || scoreSort ||
                   filterMinArea || filterMaxArea || filterUpdatedFrom || filterUpdatedTo ||
                   Object.values(filterKemudahan).some(Boolean)) && (
                   <button 
@@ -1963,71 +1742,72 @@ export default function SistemPengurusanTaman() {
                   </button>
                 )}
               </div>
-            </div>
 
-            {/* VIS-03: Tapisan berbilang kriteria (keluasan & tarikh kemas kini) */}
-            <div className="flex flex-wrap items-end gap-4 pt-3 border-t border-slate-100">
-              <div>
-                <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
-                  Keluasan Min (ekar)
-                </label>
-                <input
-                  type="number" min="0" step="0.01"
-                  value={filterMinArea}
-                  onChange={(e) => setFilterMinArea(e.target.value)}
-                  className="w-32 px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
-                  placeholder="0"
+                            {/* VIS-03: Tapisan berbilang kriteria (keluasan & tarikh kemas kini) */}
+              <div className="flex flex-wrap items-end gap-4 pt-3 border-t border-slate-100">
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                    Keluasan Min (ekar)
+                  </label>
+                  <input
+                    type="number" min="0" step="0.01"
+                    value={filterMinArea}
+                    onChange={(e) => setFilterMinArea(e.target.value)}
+                    className="w-32 px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                    placeholder="0"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                    Keluasan Maks (ekar)
+                  </label>
+                  <input
+                    type="number" min="0" step="0.01"
+                    value={filterMaxArea}
+                    onChange={(e) => setFilterMaxArea(e.target.value)}
+                    className="w-32 px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                    placeholder="∞"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                    Kemas Kini Dari
+                  </label>
+                  <input
+                    type="date"
+                    value={filterUpdatedFrom}
+                    onChange={(e) => setFilterUpdatedFrom(e.target.value)}
+                    className="px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                    Kemas Kini Hingga
+                  </label>
+                  <input
+                    type="date"
+                    value={filterUpdatedTo}
+                    onChange={(e) => setFilterUpdatedTo(e.target.value)}
+                    className="px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <FilterPresets
+                  criteria={currentFilterCriteria}
+                  presets={filterPresets}
+                  activePreset={activePreset}
+                  error={filterError}
+                  onSave={saveFilterPreset}
+                  onApply={applyFilterPreset}
+                  onDelete={deleteFilterPreset}
+                  onClearError={() => setFilterError('')}
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
-                  Keluasan Maks (ekar)
-                </label>
-                <input
-                  type="number" min="0" step="0.01"
-                  value={filterMaxArea}
-                  onChange={(e) => setFilterMaxArea(e.target.value)}
-                  className="w-32 px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
-                  placeholder="∞"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
-                  Kemas Kini Dari
-                </label>
-                <input
-                  type="date"
-                  value={filterUpdatedFrom}
-                  onChange={(e) => setFilterUpdatedFrom(e.target.value)}
-                  className="px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
-                  Kemas Kini Hingga
-                </label>
-                <input
-                  type="date"
-                  value={filterUpdatedTo}
-                  onChange={(e) => setFilterUpdatedTo(e.target.value)}
-                  className="px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <FilterPresets
-                criteria={currentFilterCriteria}
-                presets={filterPresets}
-                activePreset={activePreset}
-                error={filterError}
-                onSave={saveFilterPreset}
-                onApply={applyFilterPreset}
-                onDelete={deleteFilterPreset}
-                onClearError={() => setFilterError('')}
-              />
-            </div>
 
-            {/* VIS-03: kiraan padanan masa nyata */}
-            <div className="pt-3 border-t border-slate-100 text-sm text-slate-600">
-              <span className="font-semibold text-blue-700">{filteredTaman.length}</span> taman dipadankan
+              {/* VIS-03: kiraan padanan masa nyata */}
+              <div className="pt-3 border-t border-slate-100 text-sm text-slate-600">
+                <span className="font-semibold text-blue-700">{filteredTaman.length}</span> taman dipadankan
+              </div>
+
             </div>
 
             {/* Bulk Action Bar */}
@@ -2371,79 +2151,28 @@ export default function SistemPengurusanTaman() {
           </div>
         </div>
       )}
-      <div className="fixed bottom-6 right-6 z-50 text-slate-900">
-        <div className="flex flex-col items-end gap-2">
-          {chatOpen && (
-            <div className="w-[360px] md:w-[420px] bg-white border border-slate-200 shadow-2xl rounded-3xl overflow-hidden ring-1 ring-slate-200">
-              <div className="flex items-center justify-between bg-blue-700 px-4 py-3 text-white">
-                <div>
-                  <h3 className="text-sm font-semibold">Chatbot eTaman</h3>
-                  <p className="text-[11px] text-blue-100">Tanyakan tentang taman, PBT, jenis dan kemudahan.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setChatOpen(false)}
-                  className="rounded-full bg-blue-800/90 p-2 hover:bg-blue-900 transition-colors"
-                >
-                  ✕
-                </button>
-              </div>
-              <div className="max-h-[420px] overflow-y-auto bg-slate-50 p-4 space-y-4" ref={chatScrollRef}>
-                {chatMessages.map((message, index) => (
-                  <div key={index} className={`rounded-2xl p-3 ${message.role === 'assistant' ? 'bg-slate-100 text-slate-900' : 'bg-blue-600 text-white self-end'} text-sm`}>
-                    {message.content.split('\n').map((line, idx) => (
-                      <p key={idx} className="leading-6">{line}</p>
-                    ))}
-                  </div>
-                ))}
-                {chatLoading && (
-                  <div className="rounded-2xl bg-slate-100 p-3 text-slate-700 text-sm">Sedang memproses...</div>
-                )}
-              </div>
-              <div className="border-t border-slate-200 bg-white p-4">
-                <form onSubmit={handleChatSubmit} className="flex gap-2">
-                  <input
-                    type="text"
-                    aria-label="Taip soalan anda"
-                    className="flex-1 rounded-2xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
-                    placeholder="Contoh: Berapa jumlah taman MBJB?"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    disabled={chatLoading}
-                  />
-                  <button
-                    type="submit"
-                    disabled={chatLoading}
-                    className="inline-flex items-center rounded-2xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-400"
-                  >
-                    Hantar
-                  </button>
-                </form>
-                <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                  {QUICK_SUGGESTIONS.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      onClick={() => sendChatMessage(suggestion)}
-                      className="rounded-full border border-slate-200 bg-slate-100 px-3 py-2 text-slate-700 hover:border-blue-300 hover:bg-blue-50"
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
+      {importDialogOpen && <ImportDropzone onClose={() => setImportDialogOpen(false)} onFile={handleImportFile} />}
+      {showTemplateManagement && <TemplateManagement onClose={() => setShowTemplateManagement(false)} />}
+      <AIChatbot userRole={currentUser.role} importContext={importContext} />
+    </div>
+  );
+}
 
-          <button
-            type="button"
-            onClick={() => setChatOpen((value) => !value)}
-            className="inline-flex items-center gap-3 rounded-full bg-blue-600 px-4 py-3 text-sm font-semibold text-white shadow-2xl shadow-slate-900/10 ring-1 ring-blue-700/20 hover:bg-blue-700"
-          >
-            
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white text-blue-600">💬</span>
-          </button>
+function ImportDropzone({ onClose, onFile }) {
+  const [dragging, setDragging] = useState(false);
+  const inputRef = useRef(null);
+  const acceptFile = file => { if (file) onFile(file); };
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4" onClick={onClose}>
+      <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl" onClick={event => event.stopPropagation()}>
+        <div className="mb-5 flex items-start justify-between"><div><h2 className="text-lg font-semibold text-slate-900">Import Data Taman</h2><p className="mt-1 text-sm text-slate-500">Muat naik fail Excel atau CSV untuk diproses.</p></div><button onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup">✕</button></div>
+        <div onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={event => { event.preventDefault(); setDragging(false); acceptFile(event.dataTransfer.files?.[0]); }} className={`flex min-h-56 flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-colors ${dragging ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-slate-50'}`}>
+          <Upload className="mb-3 h-10 w-10 text-blue-600"/><h3 className="font-semibold text-slate-800">Seret dan lepaskan fail di sini</h3><p className="mt-1 text-sm text-slate-500">atau pilih fail daripada komputer anda</p>
+          <button type="button" onClick={() => inputRef.current?.click()} className="mt-4 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800">Pilih Fail</button>
+          <input ref={inputRef} type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={event => { acceptFile(event.target.files?.[0]); event.target.value = ''; }}/>
+          <p className="mt-4 text-xs text-slate-400">Format disokong: .xlsx, .xls dan .csv</p>
         </div>
+        <div className="mt-4 flex justify-end"><button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700">Batal</button></div>
       </div>
     </div>
   );
@@ -2480,18 +2209,13 @@ const withCurrent = (options, value) => (value && !options.includes(value) ? [va
 
 function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList = [], user, section }) {
   const isOfficer = user.role === 'PBT';
-  const officerPbtCode = isOfficer && user.pbtCode ? user.pbtCode : null;
-  const ownPBT = officerPbtCode ? SENARAI_PBT.find(p => p.code === officerPbtCode)?.fullName || officerPbtCode : null;
+  const ownPBT = isOfficer && user.pbtCode ? SENARAI_PBT.find(p => p.code === user.pbtCode)?.fullName || user.pbtCode : null;
   const ownDistrict = isOfficer && !user.pbtCode ? user.district : null;
-  // Pegawai PBT berkod (cth MBJB) — daerah diikat kepada daerah PBT tersebut
-  const lockedDaerah = officerPbtCode
-    ? Object.entries(PBT_DAERAH_MAP).find(([, code]) => code === officerPbtCode)?.[0]
-    : ownDistrict;
 
   const [formData, setFormData] = useState(() => {
     const source = tamanSediaAda || {};
     return {
-            nama: source.nama || '', lokasi: source.lokasi || '', daerah: source.daerah || lockedDaerah || '',
+      nama: source.nama || '', lokasi: source.lokasi || '', daerah: source.daerah || ownDistrict || '',
       keluasan: source.keluasan || '', jenis: source.jenis || '', PBT: tamanSediaAda ? source.PBT || '' : ownPBT || '',
       latitude: source.latitude || '', longitude: source.longitude || '',
       kemudahan: source.kemudahan || { tandas: false, playground: false, parking: false, surau: false },
@@ -2525,20 +2249,9 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
     if (errors.length) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [errors]);
 
-    const handleChange = (e) => {
+  const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
-  };
-
-  // Pilih daerah → auto-isi PBT yang sepadan (elak PBT & daerah tak sepadan)
-  const pbtForDaerah = (daerah) => {
-    const code = PBT_DAERAH_MAP[(daerah || '').trim()];
-    const pbt = SENARAI_PBT.find(p => p.code === code);
-    return pbt ? pbt.fullName : '';
-  };
-  const handleDaerahChange = (e) => {
-    const nilai = e.target.value;
-    setFormData(prev => ({ ...prev, daerah: nilai, PBT: pbtForDaerah(nilai) }));
   };
 
   const handleFileSelect = (e) => {
@@ -2708,7 +2421,7 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">Daerah <span className="text-red-500">*</span></label>
-                            <select required name="daerah" value={formData.daerah || lockedDaerah} onChange={handleDaerahChange} disabled={Boolean(lockedDaerah)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
+              <select required name="daerah" value={formData.daerah} onChange={handleChange} disabled={Boolean(ownDistrict)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
                 <option value="" disabled>Pilih Daerah</option>
                 {withCurrent(daerahList.length ? daerahList : SENARAI_DAERAH, formData.daerah).map(d => <option key={d} value={d}>{d}</option>)}
               </select>
@@ -2726,14 +2439,10 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">PBT</label>
-                            <select name="PBT" value={formData.PBT || ownPBT} onChange={handleChange} disabled={Boolean(ownPBT)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
-                                <option value="">Pilih PBT</option>
+              <select name="PBT" value={formData.PBT} onChange={handleChange} disabled={Boolean(ownPBT)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
+                <option value="">Pilih PBT</option>
                 {formData.PBT && !SENARAI_PBT.some(p => p.fullName === formData.PBT) && <option value={formData.PBT}>{formData.PBT}</option>}
-                {SENARAI_PBT.filter((pbt) => {
-                  if (!formData.daerah) return true;
-                  const mappedDaerah = Object.entries(PBT_DAERAH_MAP).find(([, code]) => code === pbt.code)?.[0];
-                  return mappedDaerah === formData.daerah || pbt.fullName === formData.PBT;
-                }).map(pbt => <option key={pbt.code} value={pbt.fullName}>{pbt.fullName}</option>)}
+                {SENARAI_PBT.map(pbt => <option key={pbt.code} value={pbt.fullName}>{pbt.fullName}</option>)}
               </select>
             </div>
             <div id="form-coordinates" className="space-y-1 scroll-mt-6">
@@ -2941,6 +2650,18 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
 function ImportTamanPreview({ importingTaman, setImportingTaman, onConfirm, onCancel }) {
   const [editingIndex, setEditingIndex] = useState(null);
   const [editFormData, setEditFormData] = useState(null);
+  const [serverValidation, setServerValidation] = useState(null);
+  const [validating, setValidating] = useState(false);
+  const runServerValidation = async () => {
+    setValidating(true);
+    try {
+      const records = importingTaman.map(({ images, tempId, importMainCoverIndex, ...record }) => record);
+      const result = await apiJson('/api/import/validate/', { method: 'POST', json: { records } });
+      setServerValidation(result);
+    } catch (error) {
+      alert(`Ralat pengesahan server: ${error.message}`);
+    } finally { setValidating(false); }
+  };
 
   const getMainCoverIndexLabel = (taman) => {
     if (!taman.images || taman.images.length === 0) return 'Tiada gambar';
@@ -3043,6 +2764,98 @@ function ImportTamanPreview({ importingTaman, setImportingTaman, onConfirm, onCa
         </div>
       </div>
 
+      <details className="bg-white border border-slate-200 p-4" open>
+        <summary className="cursor-pointer font-semibold text-sm text-slate-800">Panduan medan import (DG-01)</summary>
+        <div className="flex justify-end mt-2"><button type="button" onClick={() => {
+          const wb = XLSX.utils.book_new();
+          const parkHeaders = ['Nama Taman','Lokasi / Alamat Lengkap','Daerah','Keluasan (Ekar)','Jenis Taman','PBT','Latitud','Longitud','Tandas','Taman Permainan','Tempat Letak Kereta','Surau / Tempat Ibadat','Deskripsi Profil Taman','Sempadan GeoJSON'];
+          const parkExample = ['Taman Merdeka','Jln Datin Halimah, 80200 Johor Bahru','Johor Bahru',22,'Taman Tempatan','MBJB',1.4794717,103.7358966,'Ya','Ya','Ya','Tidak','Taman rekreasi untuk komuniti',''];
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([parkHeaders, parkExample]), 'Taman');
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Nama Taman','ID Kemudahan','Jenis Kemudahan','Kuantiti','Keadaan','Tarikh Pemeriksaan Terakhir','Catatan'],['Taman Merdeka',1,'Tandas',2,'Baik','2026-12-01','Contoh rekod; gunakan ID daripada Data Induk']]), 'Kemudahan');
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Medan','Wajib?','Format / Contoh','Penerangan'],['Nama Taman','Ya','Taman Merdeka','Nama rasmi taman'],['Lokasi / Alamat Lengkap','Disaran','Jalan, poskod, bandar','Alamat penuh taman'],['Daerah','Ya','Johor Bahru','Daerah berdaftar'],['Keluasan (Ekar)','Tidak','22.00','Nombor positif dalam ekar'],['Jenis Taman','Ya','Taman Tempatan','Kategori taman'],['PBT','Ya','MBJB','Kod atau nama PBT'],['Latitud','Tidak','1.4794717','Koordinat latitud -90 hingga 90'],['Longitud','Tidak','103.7358966','Koordinat longitud -180 hingga 180'],['Sempadan GeoJSON','Tidak','GeoJSON Polygon','Sempadan dalam format GeoJSON'],['Kemudahan','Tidak','ID, kuantiti, keadaan','ID mesti wujud dalam Data Induk Kemudahan; keadaan: Baik / Perlu Dibaiki / Rosak'],['Tarikh Pemeriksaan Terakhir','Tidak','YYYY-MM-DD','Tidak boleh tarikh masa hadapan']]), 'Panduan Medan');
+          XLSX.writeFile(wb, 'Template_Import_Taman_AD2.xlsx');
+        }} className="px-3 py-2 text-xs bg-blue-700 text-white hover:bg-blue-800 rounded">Muat turun template AD2 (.xlsx)</button></div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3 text-xs text-slate-600">
+          <p><b>Wajib:</b> Nama Taman, Lokasi, Daerah, Jenis Taman dan PBT. Pastikan ejaan konsisten dengan data rujukan.</p>
+          <p><b>Nombor:</b> Keluasan (Ekar) mestilah nombor positif. Latitud -90 hingga 90; Longitud -180 hingga 180.</p>
+          <p><b>Opsyen:</b> Sempadan GeoJSON, rekod kuantiti/keadaan kemudahan, deskripsi dan gambar. Tarikh pemeriksaan guna YYYY-MM-DD.</p>
+        </div>
+      </details>
+      <div className="border border-indigo-200 bg-indigo-50 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h3 className="text-sm font-semibold text-indigo-950">Pengesahan Server & Pengesanan Duplikasi (AD2)</h3><p className="text-xs text-indigo-800 mt-1">Semak data menggunakan peraturan Django dan bandingkan dengan rekod sedia ada sebelum import.</p></div>
+          <button type="button" disabled={validating || importingTaman.length === 0} onClick={runServerValidation} className="px-4 py-2 text-xs font-semibold bg-indigo-700 text-white rounded disabled:opacity-50">{validating ? 'Sedang menyemak…' : 'Jalankan Pengesahan Server'}</button>
+        </div>
+        {serverValidation && <>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+            <div className="bg-white border p-2"><b className="text-red-700">{serverValidation.summary.errors}</b><div>Ralat</div></div>
+            <div className="bg-white border p-2"><b className="text-amber-700">{serverValidation.summary.warnings}</b><div>Amaran</div></div>
+            <div className="bg-white border p-2"><b className="text-indigo-700">{serverValidation.summary.duplicates}</b><div>Padanan / duplikasi</div></div>
+            <div className="bg-white border p-2"><b>{serverValidation.checked}</b><div>Rekod diperiksa</div></div>
+          </div>
+          {serverValidation.issues.length > 0 && <div className="bg-white border overflow-x-auto"><table className="w-full text-xs"><thead className="bg-slate-100"><tr><th className="p-2 text-left">Baris</th><th className="p-2 text-left">Medan</th><th className="p-2 text-left">Tahap</th><th className="p-2 text-left">Isu / Cadangan</th></tr></thead><tbody>{serverValidation.issues.map((issue, i) => <tr key={i} className="border-t"><td className="p-2">{issue.row}</td><td className="p-2">{issue.field}</td><td className={`p-2 font-semibold ${issue.severity === 'error' ? 'text-red-700' : 'text-amber-700'}`}>{issue.severity === 'error' ? 'Ralat' : 'Amaran'}</td><td className="p-2">{issue.message}<div className="text-slate-500 mt-1">Cadangan: {issue.suggestion}</div></td></tr>)}</tbody></table></div>}
+          {serverValidation.duplicates.length > 0 && (
+            <div className="bg-white border p-3">
+              <h4 className="font-semibold text-xs mb-2">Rekod yang mungkin bertindih — semak sebelum import</h4>
+              {serverValidation.duplicates.map((duplicate, i) => (
+                <div key={i} className="text-xs border-t py-2">
+                  <b>Baris {duplicate.row}: {duplicate.name || duplicate.existing_name}</b>
+                  <div className="text-slate-600">
+                    {duplicate.message}
+                    {duplicate.park_id
+                      ? ` Rekod sedia ada #${duplicate.park_id} (${duplicate.existing_district}).`
+                      : ` Padanan dalam fail: baris ${duplicate.matched_row}.`}
+                  </div>
+                  {duplicate.differences?.length > 0 && (
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full text-[11px]">
+                        <thead>
+                          <tr className="text-slate-500">
+                            <th className="text-left p-1">Medan</th>
+                            <th className="text-left p-1">Nilai sedia ada</th>
+                            <th className="text-left p-1">Nilai import</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {duplicate.differences.map((diff, j) => (
+                            <tr key={j} className="border-t">
+                              <td className="p-1">{diff.field}</td>
+                              <td className="p-1">{diff.existing}</td>
+                              <td className="p-1 font-semibold text-indigo-800">{diff.incoming}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {serverValidation.summary.errors > 0 && <p className="text-xs font-medium text-red-800">Import disekat sehingga semua ralat diperbetulkan dan pengesahan dijalankan semula.</p>}
+        </>}
+      </div>
+      {(() => {
+        const issues = [];
+        importingTaman.forEach((t, i) => {
+          const row = i + 2;
+          const add = (field, category, description, suggestion) => issues.push({ row, field, category, description, suggestion });
+          if (!String(t.nama || '').trim()) add('Nama Taman','Ralat','Nama taman wajib diisi.','Masukkan nama taman.');
+          if (!String(t.lokasi || '').trim()) add('Lokasi / Alamat Lengkap','Amaran','Alamat taman belum diisi.','Masukkan alamat penuh jika tersedia.');
+          if (!String(t.daerah || '').trim()) add('Daerah','Ralat','Daerah wajib diisi.','Pilih daerah yang sah.');
+          if (!String(t.jenis || '').trim()) add('Jenis Taman','Ralat','Jenis taman wajib diisi.','Masukkan kategori taman.');
+          if (!String(t.PBT || '').trim()) add('PBT','Ralat','PBT wajib diisi.','Masukkan kod atau nama PBT yang sah.');
+          if (t.keluasan !== '' && t.keluasan !== null && (!Number.isFinite(Number(t.keluasan)) || Number(t.keluasan) <= 0)) add('Keluasan (Ekar)','Ralat','Keluasan mestilah nombor positif.','Contoh: 22.00');
+          if (t.latitude !== '' && t.latitude !== null && (!Number.isFinite(Number(t.latitude)) || Number(t.latitude) < -90 || Number(t.latitude) > 90)) add('Latitud','Ralat','Latitud di luar julat -90 hingga 90.','Semak koordinat latitud.');
+          if (t.longitude !== '' && t.longitude !== null && (!Number.isFinite(Number(t.longitude)) || Number(t.longitude) < -180 || Number(t.longitude) > 180)) add('Longitud','Ralat','Longitud di luar julat -180 hingga 180.','Semak koordinat longitud.');
+          if ((t.latitude && !t.longitude) || (!t.latitude && t.longitude)) add('Koordinat','Amaran','Latitud dan longitud perlu dibekalkan bersama.','Lengkapkan kedua-dua koordinat.');
+          if (t.boundary_geojson && (typeof t.boundary_geojson !== 'object' || !['Polygon','MultiPolygon'].includes(t.boundary_geojson.type))) add('Sempadan GeoJSON','Ralat','GeoJSON sempadan tidak sah atau bukan Polygon/MultiPolygon.','Betulkan struktur GeoJSON.');
+          (t.facility_records || []).forEach((f, fi) => { if (!f.facility_type_id) add(`Kemudahan #${fi+1} – ID Jenis`,'Amaran','ID jenis kemudahan belum dipadankan dengan Data Induk.','Isi ID jenis kemudahan yang sah.'); if (!Number.isInteger(Number(f.quantity)) || Number(f.quantity)<1) add(`Kemudahan #${fi+1} – Kuantiti`,'Ralat','Kuantiti mesti nombor bulat sekurang-kurangnya 1.','Masukkan kuantiti positif.'); if (f.last_inspected && new Date(f.last_inspected) > new Date()) add(`Kemudahan #${fi+1} – Tarikh Pemeriksaan`,'Ralat','Tarikh pemeriksaan tidak boleh pada masa hadapan.','Gunakan tarikh hari ini atau lebih awal.'); });
+        });
+        const errors = issues.filter(x => x.category === 'Ralat').length;
+        const download = () => { const rows = [['Baris','Medan','Kategori','Isu','Cadangan'], ...issues.map(x => [x.row,x.field,x.category,x.description,x.suggestion])]; const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n'); const url = URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'})); const a=document.createElement('a'); a.href=url; a.download='Laporan_Validasi_Import_Taman.csv'; a.click(); URL.revokeObjectURL(url); };
+        return <div className={`border p-4 ${errors ? 'border-red-200 bg-red-50' : 'border-emerald-200 bg-emerald-50'}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold text-sm">Laporan Validasi Import (DG-05)</h3><p className="text-xs mt-1">{errors} ralat · {issues.length-errors} amaran · {importingTaman.length} rekod diperiksa</p></div>{issues.length>0 && <button type="button" onClick={download} className="px-3 py-2 text-xs border bg-white rounded">Muat turun laporan CSV</button>}</div>{issues.length>0 ? <div className="overflow-x-auto mt-3"><table className="w-full text-xs bg-white"><thead className="bg-slate-100"><tr><th className="p-2 text-left">Baris</th><th className="p-2 text-left">Medan</th><th className="p-2 text-left">Kategori</th><th className="p-2 text-left">Isu & Cadangan</th></tr></thead><tbody>{issues.slice(0,100).map((x,i)=><tr key={i} className="border-t"><td className="p-2">{x.row}</td><td className="p-2">{x.field}</td><td className={`p-2 font-semibold ${x.category==='Ralat'?'text-red-700':'text-amber-700'}`}>{x.category}</td><td className="p-2">{x.description}<div className="text-slate-500 mt-1">Cadangan: {x.suggestion}</div></td></tr>)}</tbody></table>{issues.length>100 && <p className="text-xs text-slate-500 mt-2">100 isu pertama dipaparkan. Muat turun CSV untuk senarai penuh.</p>}</div> : <p className="text-xs mt-2 text-emerald-800">Tiada isu dikesan dalam semakan asas. Pengesahan server masih dijalankan semasa import.</p>}</div>;
+      })()}
       <div className="grid gap-4">
         {importingTaman.map((taman, idx) => (
           <div key={taman.tempId} className="bg-white border border-slate-200 overflow-hidden">
@@ -3098,14 +2911,35 @@ function ImportTamanPreview({ importingTaman, setImportingTaman, onConfirm, onCa
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">PBT</label>
-                    <input
-                      type="text"
-                      value={editFormData.PBT}
-                      onChange={(e) => setEditFormData({ ...editFormData, PBT: e.target.value })}
-                      className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                    />
+                    <label className="block text-sm font-medium text-gray-700 mb-1">PBT *</label>
+                    <input type="text" value={editFormData.PBT || ''} onChange={(e) => setEditFormData({ ...editFormData, PBT: e.target.value })} className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
                   </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Latitud</label>
+                    <input type="number" step="any" value={editFormData.latitude ?? ''} onChange={(e) => setEditFormData({ ...editFormData, latitude: e.target.value })} className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="1.4794717" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Longitud</label>
+                    <input type="number" step="any" value={editFormData.longitude ?? ''} onChange={(e) => setEditFormData({ ...editFormData, longitude: e.target.value })} className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" placeholder="103.7358966" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Sempadan Taman (GeoJSON Polygon)</label>
+                  <textarea rows="4" value={typeof editFormData.boundary_geojson === 'string' ? editFormData.boundary_geojson : (editFormData.boundary_geojson ? JSON.stringify(editFormData.boundary_geojson, null, 2) : '')} onChange={(e) => { let value = e.target.value; try { value = value.trim() ? JSON.parse(value) : null; } catch { /* retain text so validation can explain it */ } setEditFormData({ ...editFormData, boundary_geojson: value }); }} className="w-full px-3 py-2 border rounded-lg font-mono text-xs focus:ring-2 focus:ring-blue-500 outline-none" placeholder='{"type":"Polygon","coordinates":[...]}' />
+                  <p className="text-xs text-slate-500 mt-1">Optional. Masukkan GeoJSON yang sah; peta interaktif boleh digunakan selepas rekod disimpan.</p>
+                </div>
+                <div className="border rounded-lg p-3 space-y-2">
+                  <div className="flex items-center justify-between"><h4 className="font-semibold text-sm">Rekod Kemudahan Terperinci</h4><button type="button" onClick={() => setEditFormData({ ...editFormData, facility_records: [...(editFormData.facility_records || []), { facility_type_id: '', facility_type: '', quantity: 1, condition: 'Baik', last_inspected: '', remarks: '' }] })} className="text-xs text-blue-700 font-medium">+ Tambah kemudahan</button></div>
+                  {(editFormData.facility_records || []).map((f, fi) => <div key={fi} className="grid grid-cols-1 md:grid-cols-5 gap-2 border-t pt-2">
+                    <input aria-label="ID Jenis Kemudahan" type="number" placeholder="ID Jenis" value={f.facility_type_id || ''} onChange={e => { const rows=[...editFormData.facility_records]; rows[fi]={...f,facility_type_id:e.target.value}; setEditFormData({...editFormData,facility_records:rows}); }} className="border rounded px-2 py-1 text-sm" />
+                    <input aria-label="Nama Kemudahan" placeholder="Nama kemudahan" value={f.facility_type || ''} onChange={e => { const rows=[...editFormData.facility_records]; rows[fi]={...f,facility_type:e.target.value}; setEditFormData({...editFormData,facility_records:rows}); }} className="border rounded px-2 py-1 text-sm" />
+                    <input aria-label="Kuantiti" type="number" min="1" placeholder="Kuantiti" value={f.quantity ?? 1} onChange={e => { const rows=[...editFormData.facility_records]; rows[fi]={...f,quantity:e.target.value}; setEditFormData({...editFormData,facility_records:rows}); }} className="border rounded px-2 py-1 text-sm" />
+                    <select aria-label="Keadaan" value={f.condition || 'Baik'} onChange={e => { const rows=[...editFormData.facility_records]; rows[fi]={...f,condition:e.target.value}; setEditFormData({...editFormData,facility_records:rows}); }} className="border rounded px-2 py-1 text-sm"><option>Baik</option><option>Perlu Dibaiki</option><option>Rosak</option></select>
+                    <button type="button" onClick={() => setEditFormData({...editFormData,facility_records:editFormData.facility_records.filter((_,i)=>i!==fi)})} className="text-red-600 text-xs">Padam rekod</button>
+                    <input aria-label="Tarikh pemeriksaan" type="date" value={f.last_inspected || ''} onChange={e => { const rows=[...editFormData.facility_records]; rows[fi]={...f,last_inspected:e.target.value}; setEditFormData({...editFormData,facility_records:rows}); }} className="border rounded px-2 py-1 text-sm md:col-span-2" />
+                    <input aria-label="Catatan kemudahan" placeholder="Catatan" value={f.remarks || ''} onChange={e => { const rows=[...editFormData.facility_records]; rows[fi]={...f,remarks:e.target.value}; setEditFormData({...editFormData,facility_records:rows}); }} className="border rounded px-2 py-1 text-sm md:col-span-3" />
+                  </div>)}
+                  <p className="text-xs text-slate-500">ID Jenis Kemudahan mesti sepadan dengan ID dalam Pentadbiran Sistem → Data Induk Kemudahan.</p>
                 </div>
 
                 <div>
@@ -3194,9 +3028,14 @@ function ImportTamanPreview({ importingTaman, setImportingTaman, onConfirm, onCa
                   </div>
                   <div>
                     <p className="text-gray-500">PBT</p>
-                    <p className="font-medium text-gray-800">{taman.PBT}</p>
+                    <p className="font-medium text-gray-800">{taman.PBT || '—'}</p>
                   </div>
+                  <div><p className="text-gray-500">Latitud</p><p className="font-medium text-gray-800">{taman.latitude || '—'}</p></div>
+                  <div><p className="text-gray-500">Longitud</p><p className="font-medium text-gray-800">{taman.longitude || '—'}</p></div>
+                  <div><p className="text-gray-500">Sempadan</p><p className="font-medium text-gray-800">{taman.boundary_geojson ? 'GeoJSON tersedia' : 'Belum direkodkan'}</p></div>
                 </div>
+                {(taman.facility_records || []).length > 0 && <div className="mb-4"><p className="text-sm text-slate-500 mb-2">Kuantiti & Keadaan Kemudahan</p><div className="overflow-x-auto"><table className="w-full text-xs border"><thead className="bg-slate-50"><tr><th className="p-2 text-left">Kemudahan</th><th className="p-2">Kuantiti</th><th className="p-2">Keadaan</th><th className="p-2">Pemeriksaan</th></tr></thead><tbody>{taman.facility_records.map((f, fi)=><tr key={fi} className="border-t"><td className="p-2">{f.facility_type || `ID ${f.facility_type_id || '—'}`}</td><td className="p-2 text-center">{f.quantity}</td><td className="p-2 text-center">{f.condition}</td><td className="p-2 text-center">{f.last_inspected || '—'}</td></tr>)}</tbody></table></div></div>}
+
 
                 <div className="mb-4">
                   <p className="text-sm text-slate-500 mb-2">Kemudahan</p>
@@ -3286,7 +3125,8 @@ function ImportTamanPreview({ importingTaman, setImportingTaman, onConfirm, onCa
         </button>
         <button
           onClick={onConfirm}
-          className="px-6 py-2 bg-blue-700 text-white hover:bg-blue-800 transition-colors flex items-center gap-2"
+          disabled={Boolean(serverValidation && serverValidation.summary.errors > 0)}
+          className="px-6 py-2 bg-blue-700 text-white hover:bg-blue-800 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <CheckSquare className="w-4 h-4" />
           Sahkan & Import ({importingTaman.length})
@@ -3527,20 +3367,13 @@ function LaporanStatistik({ tamanList }) {
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
   }, [filteredTaman]);
 
-      // Kiraan mengikut Jenis
+  // Kiraan mengikut Jenis
   const taburanJenis = useMemo(() => {
     const counts = {};
     filteredTaman.forEach(t => {
       counts[t.jenis] = (counts[t.jenis] || 0) + 1;
     });
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  }, [filteredTaman]);
-
-  // Kedudukan taman mengikut keluasan (terbesar dahulu), untuk daerah yang dipilih
-  const keluasanRanked = useMemo(() => {
-    return [...filteredTaman]
-      .map((t) => ({ ...t, keluasanNum: parseFloat(t.keluasan) || 0 }))
-      .sort((a, b) => b.keluasanNum - a.keluasanNum);
   }, [filteredTaman]);
 
   const generateAIInsights = async () => {
@@ -3814,18 +3647,6 @@ const daerahChartData = {
   ],
 };
 
-const keluasanChartData = {
-  labels: keluasanRanked.slice(0, 10).map((t) => t.nama),
-
-  datasets: [
-    {
-      label: 'Keluasan (Ekar)',
-      data: keluasanRanked.slice(0, 10).map((t) => t.keluasanNum),
-      backgroundColor: '#2563eb',
-    },
-  ],
-};
-
 const jenisChartData = {
   labels: taburanJenis.map(([jenis]) => jenis),
 
@@ -3868,51 +3689,81 @@ const PBT_LOGOS = {
     <>
     
     <div id="dashboard-report" className="space-y-8">
-            <div className="flex items-center justify-between pb-6 border-b border-slate-200">
+      <div className="flex items-center justify-between pb-6 border-b border-slate-200">
         <div>
           <h2 className="text-xl font-semibold text-slate-900 tracking-tight">{selectedPBT.fullName}</h2>
           <p className="text-sm text-slate-500 mt-1">Laporan & Analitik Data</p>
         </div>
+
         <div className="flex items-center gap-2">
-          <button
-            onClick={generatePDFReport}
-            className="bg-blue-600 text-white px-4 py-2 text-sm font-medium hover:bg-blue-700 transition-colors"
-          >
-            Jana PDF Report
-          </button>
-          <button
-            onClick={() => {
-              setSelectedPBT(null);
-              setAiInsights("");
-            }}
-            className="flex items-center space-x-2 bg-slate-100 text-slate-700 px-4 py-2 text-sm font-medium hover:bg-slate-200 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Kembali ke Senarai PBT</span>
-          </button>
+
+  <button
+    onClick={generatePDFReport}
+    className="bg-blue-600 text-white px-4 py-2 text-sm font-medium hover:bg-blue-700 transition-colors"
+  >
+    Jana PDF Report
+  </button>
+
+  <button
+    onClick={() => {
+      setSelectedPBT(null);
+      setAiInsights("");
+    }}
+    className="flex items-center space-x-2 bg-slate-100 text-slate-700 px-4 py-2 text-sm font-medium hover:bg-slate-200 transition-colors"
+  >
+    <ArrowLeft className="w-4 h-4" />
+    <span>Kembali ke Senarai PBT</span>
+  </button>
+
+</div>
+      </div>
+
+      
+      
+      {/* Kad Ringkasan */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="bg-white p-6 border-l-4 border-l-blue-600 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wider">Jumlah Taman</p>
+            <h3 className="text-3xl font-bold text-slate-800">{jumlahTaman}</h3>
+          </div>
+          <Trees className="w-12 h-12 text-blue-100" />
+        </div>
+        <div className="bg-white p-6 border-l-4 border-l-slate-600 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wider">Jumlah Keluasan (Ekar)</p>
+            <h3 className="text-3xl font-bold text-slate-800">{jumlahKeluasan.toFixed(2)}</h3>
+          </div>
+          <Map className="w-12 h-12 text-slate-100" />
+        </div>
+        <div className="bg-white p-6 border-l-4 border-l-amber-500 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wider">Daerah Tertinggi</p>
+            <h3 className="text-xl font-bold text-slate-800">{taburanDaerah.length > 0 ? taburanDaerah[0][0] : 'Tiada'}</h3>
+            <p className="text-sm text-slate-500">{taburanDaerah.length > 0 ? `${taburanDaerah[0][1]} Taman` : ''}</p>
+          </div>
+          <MapPin className="w-12 h-12 text-amber-100" />
         </div>
       </div>
 
-          {/* VIS-01 — customizable drag-and-drop dashboard (stat cards) */}
-          <DashboardWidgets tamanList={tamanList} selectedPBT={selectedPBT} />
+      {/* VIS-01 — customizable drag-and-drop dashboard */}
+      <DashboardWidgets />
 
-          {/* VIS-02 — facility condition & maintenance priority (this daerah only) */}
-          <ConditionPanel selectedPBT={selectedPBT} />
+      {/* VIS-02 — facility condition & maintenance priority */}
+      <ConditionPanel />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Carta Bar: Kedudukan Taman Mengikut Keluasan (Ekar) */}
+        {/* Carta Bar Mudah: Taburan Mengikut Daerah */}
         <div className="bg-white p-6 border border-slate-200">
-          <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider mb-6 border-b border-slate-200 pb-2">Kedudukan Taman Mengikut Keluasan</h3>
-          <div className="space-y-4 max-h-96 overflow-y-auto pr-1">
-            {keluasanRanked.map((t, idx) => {
-              const peratus = jumlahKeluasan > 0 ? (t.keluasanNum / jumlahKeluasan) * 100 : 0;
+          <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider mb-6 border-b border-slate-200 pb-2">Bilangan Taman Mengikut Daerah</h3>
+          <div className="space-y-4">
+            {taburanDaerah.map(([daerah, count]) => {
+              const peratus = (count / jumlahTaman) * 100;
               return (
-                <div key={t.id}>
+                <div key={daerah}>
                   <div className="flex justify-between text-sm mb-1">
-                    <span className="font-medium text-slate-700">
-                      <span className="text-slate-400 mr-1">{idx + 1}.</span>{t.nama}
-                    </span>
-                    <span className="text-slate-500">{t.keluasanNum.toFixed(2)} ekar ({peratus.toFixed(1)}%)</span>
+                    <span className="font-medium text-slate-700">{daerah}</span>
+                    <span className="text-slate-500">{count} taman ({peratus.toFixed(1)}%)</span>
                   </div>
                   <div className="w-full bg-slate-100 h-2">
                     <div className="bg-blue-600 h-2" style={{ width: `${peratus}%` }}></div>
@@ -3920,11 +3771,11 @@ const PBT_LOGOS = {
                 </div>
               );
             })}
-            {keluasanRanked.length === 0 && <p className="text-slate-400 text-center py-4 text-sm">Tiada data direkodkan.</p>}
+            {taburanDaerah.length === 0 && <p className="text-slate-400 text-center py-4 text-sm">Tiada data direkodkan.</p>}
           </div>
           <div className="mt-8">
-            <Bar data={keluasanChartData} />
-          </div>
+  <Bar data={daerahChartData} />
+</div>
         </div>
 
         {/* Taburan Mengikut Jenis */}

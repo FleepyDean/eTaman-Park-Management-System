@@ -1,6 +1,6 @@
 from django.urls import path
 from . import admin_api
-from . import views, api, auth_api, park_api
+from . import views, api, auth_api, park_api, ai_api, validation_api
 
 urlpatterns = [
     path('', views.dashboard, name='dashboard'),
@@ -19,6 +19,14 @@ urlpatterns = [
     path('api/taman/<int:pk>/upload-image/', api.api_upload_image, name='api_upload_image'),
     path('api/taman/<int:pk>/image/<int:image_id>/delete/', api.api_delete_image, name='api_delete_image'),
     path('api/taman/<int:pk>/image/<int:image_id>/set-main-cover/', api.api_set_main_cover, name='api_set_main_cover'),
+
+    # AI assistants (public park information + authenticated import assistant)
+    path('api/ai/public-chat/', ai_api.api_public_chat, name='api_public_chat'),
+    path('api/ai/admin-chat/', ai_api.api_admin_chat, name='api_admin_chat'),
+    path('api/ai/admin-generate/', ai_api.api_admin_generate, name='api_admin_generate'),
+
+    # AD2 Validation & Merge Engine
+    path('api/import/validate/', validation_api.api_validate_import, name='api_validate_import'),
 
     # Authentication
     path('api/auth/login/', auth_api.api_login, name='api_login'),
