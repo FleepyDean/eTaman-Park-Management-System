@@ -12,49 +12,40 @@ const CONDITION_COLORS = {
   'Rosak': '#dc2626',
 };
 
-function priorityOf(units) {
-  if (units >= 4) return { label: 'Urusan Segera', style: 'bg-red-100 text-red-700' };
-  if (units > 0) return { label: 'Biasa', style: 'bg-amber-100 text-amber-700' };
-  return { label: 'Tiada tindakan', style: 'bg-green-100 text-green-700' };
-}
-
 /**
  * VIS-02 — Facility Condition & Maintenance-Priority Panel.
- *
- * Shows only the daerah/PBT opened on the Laporan tab, the same scope as the
- * Jumlah Taman, Jumlah Keluasan and Daerah Tertinggi cards:
- *   GET /api/facilities/aggregate/?pbt=<code>
- *   1. condition donut (Baik / Perlu Dibaiki / Rosak) for that daerah,
- *   2. repair-priority ranking of the taman inside that daerah.
- * Without selectedPBT it falls back to all data, ranked by row.
+ * Reads the existing backend endpoint GET /api/facilities/aggregate/
+ * (built for the Visualization and Analytics subsystem) and shows:
+ *   1. a condition donut (Baik / Perlu Dibaiki / Rosak),
+ *   2. a repair-priority ranking of districts (most damage first).
  */
-export default function ConditionPanel({ selectedPBT }) {
-  const pbtCode = selectedPBT?.code || '';
-  const [result, setResult] = useState({ scope: null, data: null, error: '' });
+export default function ConditionPanel() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
-    const query = pbtCode ? `?pbt=${encodeURIComponent(pbtCode)}` : '';
-    apiJson(`/api/facilities/aggregate/${query}`)
-      .then((res) => { if (active) setResult({ scope: pbtCode, data: res.data, error: '' }); })
-      .catch((e) => { if (active) setResult({ scope: pbtCode, data: null, error: e.message }); });
+    (async () => {
+      try {
+        const result = await apiJson('/api/facilities/aggregate/');
+        if (active) setData(result.data);
+      } catch (e) {
+        if (active) setError(e.message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
     return () => { active = false; };
-  }, [pbtCode]);
+  }, []);
 
-  // Never show the previous daerah's numbers while the next one is loading.
-  const loading = result.scope !== pbtCode;
-  const { data, error } = result;
   const totals = data?.totals;
-  const hasRecords = (totals?.total_quantity || 0) > 0;
+  const byDistrict = data?.by_district || [];
 
-  // Most units needing action first.
-  const prioritised = (pbtCode ? data?.by_park || [] : data?.by_district || [])
-    .map((row) => ({
-      ...row,
-      id: pbtCode ? row.taman_id : row.daerah,
-      name: (pbtCode ? row.taman : row.daerah) || '-',
-    }))
-    .sort((a, b) => (b.needs_maintenance || 0) - (a.needs_maintenance || 0));
+  // Repair priority: the API already sorts by (-needs_maintenance, -total_quantity).
+  const prioritised = [...byDistrict].sort(
+    (a, b) => (b.needs_maintenance || 0) - (a.needs_maintenance || 0)
+  );
 
   const doughnutData = {
     labels: Object.keys(CONDITION_COLORS),
@@ -74,9 +65,7 @@ export default function ConditionPanel({ selectedPBT }) {
         </h3>
       </div>
       <p className="text-xs text-slate-500 mb-6">
-        {pbtCode
-          ? `Data untuk ${selectedPBT.nama || pbtCode} sahaja: keadaan kemudahan dan taman yang perlu diselenggara dahulu.`
-          : 'Data semua daerah: keadaan kemudahan dan daerah yang perlu diselenggara dahulu.'}
+        Pecahan keadaan kemudahan (Baik / Perlu Dibaiki / Rosak) dan kedudukan daerah mengikut keutamaan kerja penyelenggaraan.
       </p>
 
       {loading && (
@@ -85,23 +74,13 @@ export default function ConditionPanel({ selectedPBT }) {
         </div>
       )}
 
-      {!loading && error && (
+      {error && (
         <div className="flex items-start gap-2 text-sm text-red-700 bg-red-50 border border-red-200 p-4">
           <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" /> {error}
         </div>
       )}
 
-      {!loading && !error && !hasRecords && (
-        <div className="text-center py-10 border border-dashed border-slate-200">
-          <Wrench className="w-8 h-8 mx-auto mb-3 text-slate-300" />
-          <p className="text-sm font-medium text-slate-700">
-            Tiada rekod keadaan kemudahan{pbtCode ? ` untuk ${pbtCode}` : ''}.
-          </p>
-          <p className="text-xs text-slate-500 mt-1">Tambah rekod kemudahan pada profil taman untuk melihat analisis ini.</p>
-        </div>
-      )}
-
-      {!loading && !error && hasRecords && (
+      {!loading && !error && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* Condition donut */}
           <div>
@@ -154,48 +133,40 @@ export default function ConditionPanel({ selectedPBT }) {
             <div className="flex items-center gap-2 mb-4">
               <ListChecks className="w-5 h-5 text-amber-600" />
               <h4 className="text-sm font-semibold text-slate-800">
-                Kedudukan Keutamaan Penyelenggaraan ({pbtCode ? `Taman di ${pbtCode}` : 'Daerah'})
+                Kedudukan Keutamaan Penyelenggaraan (Daerah)
               </h4>
             </div>
             <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
-              {prioritised.map((row, idx) => (
+              {prioritised.map((district, idx) => (
                 <div
-                  key={row.id}
+                  key={district.daerah}
                   className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-100"
                 >
                   <span className={`w-8 h-8 flex-shrink-0 rounded-full flex items-center justify-center text-sm font-bold
-                    ${idx === 0 && row.needs_maintenance > 0 ? 'bg-red-100 text-red-700' : 'bg-slate-200 text-slate-600'}`}>
+                    ${idx === 0 ? 'bg-red-100 text-red-700' : 'bg-slate-200 text-slate-600'}`}>
                     {idx + 1}
                   </span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-800 truncate">{row.name}</p>
-                    <p className="text-xs text-slate-500 flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
-                      <span className="flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: CONDITION_COLORS['Baik'] }} />
-                        Baik {row.by_condition['Baik']}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: CONDITION_COLORS['Perlu Dibaiki'] }} />
-                        Perlu Dibaiki {row.by_condition['Perlu Dibaiki']}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: CONDITION_COLORS['Rosak'] }} />
-                        Rosak {row.by_condition['Rosak']}
-                      </span>
+                    <p className="text-sm font-medium text-slate-800 truncate">{district.daerah || '-'}</p>
+                    <p className="text-xs text-slate-500">
+                      Baik {district.by_condition['Baik']} · Perlu Dibaiki {district.by_condition['Perlu Dibaiki']} · Rosak {district.by_condition['Rosak']}
                     </p>
                   </div>
-                  <div className="text-right flex-shrink-0 flex flex-col items-end gap-1">
-                    <div>
-                      <span className="text-lg font-bold text-slate-800">{row.needs_maintenance}</span>
-                      <span className="text-xs text-slate-500 ml-1">perlu tindakan</span>
-                    </div>
-                    <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-full
-                      ${priorityOf(row.needs_maintenance).style}`}>
-                      {priorityOf(row.needs_maintenance).label}
-                    </span>
+                  <div className="text-right flex-shrink-0">
+                    <div className="text-lg font-bold text-slate-800">{district.needs_maintenance}</div>
+                    <div className="text-xs text-slate-500">perlu tindakan</div>
                   </div>
+                  <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-full flex-shrink-0
+                    ${district.needs_maintenance >= 4 ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>
+                    {district.needs_maintenance >= 4 ? 'Urusan Segera' : 'Biasa'}
+                  </span>
                 </div>
               ))}
+              {prioritised.length === 0 && (
+                <p className="text-slate-400 text-center py-6 text-sm">
+                  Tiada data keadaan kemudahan direkodkan.
+                </p>
+              )}
             </div>
           </div>
         </div>

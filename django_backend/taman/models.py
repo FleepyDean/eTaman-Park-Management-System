@@ -203,38 +203,34 @@ class TamanDocument(models.Model):
 
 
 class UserDashboardLayout(models.Model):
-    """Per-user dashboard widget arrangement for VIS-01, saved per scope.
+    """Per-user dashboard widget arrangement for VIS-01."""
 
-    One row per widget the user has. `position` keeps the drag order and
-    `is_visible` implements the Hide/Show toggle. `scope` keeps a separate
-    arrangement per PBT/district (for example MBJB), so each daerah can have
-    its own dashboard layout. Layouts saved before regions were added use the
-    'default' scope. Deleting a user cascades.
-    """
-
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='dashboard_layout')
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='dashboard_layout'
+    )
     widget_key = models.CharField(max_length=60)
     position = models.PositiveIntegerField(default=0)
     is_visible = models.BooleanField(default=True)
-    scope = models.CharField(max_length=60, default='default')
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = ('user', 'widget_key', 'scope')
-        ordering = ['user_id', 'scope', 'position', 'id']
+        unique_together = ('user', 'widget_key')
+        ordering = ['user_id', 'position', 'id']
 
     def __str__(self):
-        return f"{self.user_id}:{self.scope}:{self.widget_key}"
+        return f"{self.user_id}:{self.widget_key}"
 
 
 class FilterPreset(models.Model):
-    """Saved multi-criteria filter combination for VIS-03.
+    """Saved multi-criteria filter combination for VIS-03."""
 
-    `criteria` stores the filter values (daerah, jenis, pbt, min/max area,
-    dates, kemudahan...) so a preset can be reapplied after logout/reload.
-    """
-
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='filter_presets')
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='filter_presets'
+    )
     name = models.CharField(max_length=120)
     criteria = models.JSONField()
     created_at = models.DateTimeField(auto_now_add=True)
@@ -244,3 +240,4 @@ class FilterPreset(models.Model):
 
     def __str__(self):
         return f"{self.user}: {self.name}"
+

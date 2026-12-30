@@ -1,12 +1,22 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { GripVertical, Eye, EyeOff, Save, Loader2, AlertCircle, Trees, Map, MapPin, Move } from 'lucide-react';
-import { apiJson } from '../api';
+import React, { useEffect, useState } from 'react';
+import { GripVertical, Eye, EyeOff, Save, Loader2, AlertCircle, Trees, Wrench, MapPinned } from 'lucide-react';
+import { Chart as ChartJS, ArcElement, CategoryScale, LinearScale, BarElement, Tooltip, Legend } from 'chart.js';
+import { Doughnut, Bar } from 'react-chartjs-2';
+import { apiFetch, apiJson } from '../api';
+
+ChartJS.register(ArcElement, CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
 const WIDGET_DEFS = [
-  { key: 'jumlah_taman', title: 'Jumlah Taman', icon: Trees, accent: 'border-l-blue-600', iconColor: 'text-blue-100' },
-  { key: 'jumlah_keluasan', title: 'Jumlah Keluasan (Ekar)', icon: Map, accent: 'border-l-slate-600', iconColor: 'text-slate-100' },
-  { key: 'daerah_tertinggi', title: 'Daerah Tertinggi', icon: MapPin, accent: 'border-l-amber-500', iconColor: 'text-amber-100' },
+  { key: 'park_stats', title: 'Statistik Taman', icon: Trees },
+  { key: 'facility_dist', title: 'Taburan Kemudahan', icon: Wrench },
+  { key: 'district_overview', title: 'Gambaran Daerah', icon: MapPinned },
 ];
+
+const CONDITION_COLORS = {
+  'Baik': '#16a34a',
+  'Perlu Dibaiki': '#f59e0b',
+  'Rosak': '#dc2626',
+};
 
 function defaultLayout() {
   return WIDGET_DEFS.map((w, i) => ({
@@ -16,73 +26,53 @@ function defaultLayout() {
   }));
 }
 
-// Keep only the current card keys; older saved layouts (from the previous
-// 3-widget dashboard) fall back to the default arrangement.
-function normalizeLayout(saved) {
-  const defaults = defaultLayout();
-  if (!saved?.length) return defaults;
-  const known = new Set(WIDGET_DEFS.map((w) => w.key));
-  const savedKnown = saved.filter((w) => known.has(w.widget_key));
-  if (!savedKnown.length) return defaults;
-  const ordered = [...savedKnown].sort((a, b) => a.position - b.position);
-  const present = new Set(ordered.map((w) => w.widget_key));
-  defaults.forEach((d) => { if (!present.has(d.widget_key)) ordered.push(d); });
-  return ordered;
-}
-
 /**
- * VIS-01 — Customizable drag-and-drop dashboard (stat cards).
+ * VIS-01 — Customizable drag-and-drop dashboard.
  *
- * The three summary cards (Jumlah Taman, Jumlah Keluasan, Daerah Tertinggi)
- * can be dragged to reorder, hidden/shown, and the arrangement is saved per
- * daerah via GET/PUT /api/dashboard-layout/?scope=<code>. The dashboard
- * follows the PBT selected on the Laporan tab, so each daerah keeps its own
- * layout and only that daerah's data is shown.
+ * Widgets can be reordered (native HTML5 drag & drop — no new library),
+ * hidden/shown, and the whole layout is saved per user via
+ * GET/PUT /api/dashboard-layout/. A new user with no saved layout
+ * automatically sees the default arrangement.
  */
-export default function DashboardWidgets({ tamanList = [], selectedPBT }) {
+export default function DashboardWidgets() {
   const [layout, setLayout] = useState(defaultLayout());
   const [dragKey, setDragKey] = useState(null);
   const [overKey, setOverKey] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
+  const [tamanList, setTamanList] = useState([]);
+  const [aggregate, setAggregate] = useState(null);
 
-  const scopeCode = selectedPBT?.code || 'default';
-
-  // All card data is scoped to the selected daerah only.
-  const scopedTaman = useMemo(() => {
-    if (!selectedPBT) return tamanList;
-    return tamanList.filter(
-      (t) => t.PBT === selectedPBT.fullName || t.PBT === selectedPBT.code
-    );
-  }, [tamanList, selectedPBT]);
-
-  const jumlahTaman = scopedTaman.length;
-  const jumlahKeluasan = scopedTaman.reduce((acc, t) => acc + (parseFloat(t.keluasan) || 0), 0);
-  const daerahCounts = scopedTaman.reduce((acc, t) => {
-    acc[t.daerah] = (acc[t.daerah] || 0) + 1;
-    return acc;
-  }, {});
-  const daerahEntries = Object.entries(daerahCounts).sort((a, b) => b[1] - a[1]);
-  const daerahTertinggi = daerahEntries[0] || null;
-
-  // Load this daerah's saved arrangement whenever the daerah changes.
   useEffect(() => {
     let active = true;
-    setLoading(true);
     (async () => {
       try {
-        const result = await apiJson(`/api/dashboard-layout/?scope=${encodeURIComponent(scopeCode)}`);
-        if (active) setLayout(normalizeLayout(result.data));
+        const res = await apiFetch('/api/taman/');
+        const result = await res.json();
+        if (active && result.success) setTamanList(result.data);
       } catch (e) {
-        // Not logged in or no layout saved yet — keep the default arrangement.
-        if (active) setLayout(defaultLayout());
+        if (active) setMsg('Gagal memuat data taman.');
+      }
+      try {
+        const result = await apiJson('/api/facilities/aggregate/');
+        if (active) setAggregate(result.data);
+      } catch (e) {
+        if (active) setMsg('Gagal memuat data kemudahan.');
+      }
+      try {
+        const result = await apiJson('/api/dashboard-layout/');
+        if (active && result.data?.length) {
+          setLayout([...result.data].sort((a, b) => a.position - b.position));
+        }
+      } catch (e) {
+        // Not logged in or layout not created yet — keep the default layout.
       } finally {
         if (active) setLoading(false);
       }
     })();
     return () => { active = false; };
-  }, [scopeCode]);
+  }, []);
 
   // --- Drag & drop handlers ---
   const handleDragStart = (e, key) => {
@@ -130,10 +120,9 @@ export default function DashboardWidgets({ tamanList = [], selectedPBT }) {
             position: i,
             is_visible: w.is_visible,
           })),
-          scope: scopeCode,
         },
       });
-      setMsg(`✅ Susun atur disimpan untuk ${scopeCode === 'default' ? 'semua daerah' : scopeCode}.`);
+      setMsg('✅ Susun atur disimpan untuk akaun anda.');
       setTimeout(() => setMsg(''), 3500);
     } catch (e) {
       setMsg(`❌ Gagal menyimpan: ${e.message}`);
@@ -142,56 +131,122 @@ export default function DashboardWidgets({ tamanList = [], selectedPBT }) {
     }
   };
 
-  const renderCardContent = (widgetKey) => {
-    if (widgetKey === 'jumlah_taman') {
+  const visibleWidgets = layout.filter((w) => w.is_visible);
+  const hiddenWidgets = layout.filter((w) => !w.is_visible);
+  const totalKeluasan = tamanList.reduce((acc, t) => acc + (parseFloat(t.keluasan) || 0), 0);
+  const districtCounts = tamanList.reduce((acc, t) => {
+    acc[t.daerah] = (acc[t.daerah] || 0) + 1;
+    return acc;
+  }, {});
+
+  const renderWidget = (widget) => {
+    if (widget.widget_key === 'park_stats') {
       return (
-        <>
-          <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wider">Jumlah Taman</p>
-          <h3 className="text-3xl font-bold text-slate-800">{jumlahTaman}</h3>
-        </>
+        <div className="grid grid-cols-3 gap-4 text-center">
+          <div className="bg-blue-50 p-4 rounded-lg">
+            <div className="text-2xl font-bold text-blue-700">{tamanList.length}</div>
+            <div className="text-xs text-slate-500 uppercase tracking-wider">Jumlah Taman</div>
+          </div>
+          <div className="bg-slate-50 p-4 rounded-lg">
+            <div className="text-2xl font-bold text-slate-700">{totalKeluasan.toFixed(2)}</div>
+            <div className="text-xs text-slate-500 uppercase tracking-wider">Keluasan (Ekar)</div>
+          </div>
+          <div className="bg-amber-50 p-4 rounded-lg">
+            <div className="text-2xl font-bold text-amber-700">{Object.keys(districtCounts).length}</div>
+            <div className="text-xs text-slate-500 uppercase tracking-wider">Daerah</div>
+          </div>
+        </div>
       );
     }
-    if (widgetKey === 'jumlah_keluasan') {
+
+    if (widget.widget_key === 'facility_dist') {
+      const totals = aggregate?.totals;
       return (
-        <>
-          <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wider">Jumlah Keluasan (Ekar)</p>
-          <h3 className="text-3xl font-bold text-slate-800">{jumlahKeluasan.toFixed(2)}</h3>
-        </>
+        <div className="flex flex-col items-center gap-4">
+          <div className="relative w-52 h-52">
+            <Doughnut
+              data={{
+                labels: Object.keys(CONDITION_COLORS),
+                datasets: [{
+                  data: Object.keys(CONDITION_COLORS).map((c) => totals?.by_condition?.[c] || 0),
+                  backgroundColor: Object.values(CONDITION_COLORS),
+                  borderWidth: 2,
+                }],
+              }}
+              options={{
+                cutout: '60%',
+                responsive: true,
+                maintainAspectRatio: true,
+                plugins: {
+                  legend: { display: false },
+                  tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${ctx.parsed} unit` } },
+                },
+              }}
+            />
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-2xl font-bold text-slate-800">{totals?.total_quantity ?? 0}</span>
+              <span className="text-xs text-slate-500 uppercase">Unit</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-3 justify-center text-xs">
+            {Object.keys(CONDITION_COLORS).map((c) => (
+              <span key={c} className="flex items-center gap-1.5 text-slate-600">
+                <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: CONDITION_COLORS[c] }} />
+                {c} ({totals?.by_condition?.[c] || 0})
+              </span>
+            ))}
+          </div>
+        </div>
       );
     }
+
+    // district_overview
+    const entries = Object.entries(districtCounts).sort((a, b) => b[1] - a[1]);
     return (
-      <>
-        <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wider">Daerah Tertinggi</p>
-        <h3 className="text-xl font-bold text-slate-800">{daerahTertinggi ? daerahTertinggi[0] : 'Tiada'}</h3>
-        <p className="text-sm text-slate-500">{daerahTertinggi ? `${daerahTertinggi[1]} Taman` : ''}</p>
-      </>
+      <div>
+        <div className="h-52">
+          <Bar
+            data={{
+              labels: entries.map((e) => e[0]),
+              datasets: [{
+                label: 'Bilangan Taman',
+                data: entries.map((e) => e[1]),
+                backgroundColor: '#3b82f6',
+              }],
+            }}
+            options={{
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+            }}
+          />
+        </div>
+        {entries.length > 0 && (
+          <p className="text-xs text-slate-500 mt-2">
+            Daerah teratas: <span className="font-semibold text-slate-700">{entries[0][0]}</span> ({entries[0][1]} taman)
+          </p>
+        )}
+      </div>
     );
   };
 
   if (loading) {
     return (
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="bg-white p-6 border-l-4 border-l-slate-200 animate-pulse">
-            <div className="h-3 w-24 bg-slate-200 mb-3" />
-            <div className="h-8 w-20 bg-slate-200" />
-          </div>
-        ))}
+      <div className="bg-white p-6 border border-slate-200 flex items-center gap-2 text-sm text-slate-500">
+        <Loader2 className="w-4 h-4 animate-spin" /> Memuatkan papan pemuka...
       </div>
     );
   }
 
-  const visibleWidgets = layout.filter((w) => w.is_visible);
-  const hiddenWidgets = layout.filter((w) => !w.is_visible);
-
   return (
-    <div>
-      {/* Subtle toolbar — no title, just a hint and the save button */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <p className="text-xs text-slate-400 flex items-center gap-1.5">
-          <Move className="w-3.5 h-3.5" />
-          Seret kad untuk menyusun semula · susun atur disimpan untuk {scopeCode === 'default' ? 'semua daerah' : scopeCode}
-        </p>
+    <div className="bg-white p-6 border border-slate-200">
+      <div className="flex items-center justify-between mb-1">
+        <div className="flex items-center gap-2">
+          <MapPinned className="w-5 h-5 text-blue-600" />
+          <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider">
+            Papan Pemuka Boleh Susun Secara Seret
+          </h3>
+        </div>
         <button
           onClick={saveLayout}
           disabled={saving}
@@ -201,67 +256,76 @@ export default function DashboardWidgets({ tamanList = [], selectedPBT }) {
           {saving ? 'Menyimpan...' : 'Simpan Susun Atur'}
         </button>
       </div>
+      <p className="text-xs text-slate-500 mb-5">
+        Seret kad untuk menyusun semula, gunakan butang mata untuk menyembunyikan atau memaparkan kad.
+        Susun atur disimpan mengikut akaun pengguna.
+      </p>
 
       {msg && (
-        <div className="flex items-start gap-2 text-sm mb-4 bg-white border border-slate-200 p-3">
+        <div className="flex items-start gap-2 text-sm mb-4 bg-slate-50 border border-slate-200 p-3">
           <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" /> {msg}
         </div>
       )}
 
-      {/* Draggable stat cards — full width, 3 columns */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      {/* Visible widgets */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {visibleWidgets.map((widget) => {
           const def = WIDGET_DEFS.find((w) => w.key === widget.widget_key);
-          if (!def) return null;
-          const Icon = def.icon;
           return (
             <div
               key={widget.widget_key}
-              draggable
               onDragStart={(e) => handleDragStart(e, widget.widget_key)}
               onDragOver={(e) => handleDragOver(e, widget.widget_key)}
               onDrop={(e) => handleDrop(e, widget.widget_key)}
-              className={`bg-white p-6 border-l-4 ${def.accent} transition-all
-                ${dragKey === widget.widget_key ? 'opacity-40' : ''}
-                ${overKey === widget.widget_key ? 'ring-2 ring-blue-500' : ''}`}
+              className={`bg-slate-50 border-2 transition-all rounded-lg
+                ${dragKey === widget.widget_key ? 'opacity-40 border-blue-400' : ''}
+                ${overKey === widget.widget_key ? 'border-blue-600 bg-blue-50' : 'border-slate-200'}`}
             >
-              {/* Card toolbar: drag handle + hide/show */}
-              <div className="flex items-center justify-between mb-3">
-                <GripVertical className="w-4 h-4 text-slate-300 cursor-move" />
+              {/* Card header = drag handle + title + toggle */}
+              <div
+                className="flex items-center justify-between px-4 py-2 bg-white rounded-t-lg cursor-move border-b border-slate-200"
+                draggable
+              >
+                <div className="flex items-center gap-2 text-slate-600">
+                  <GripVertical className="w-4 h-4" />
+                  {def?.icon && <def.icon className="w-4 h-4" />}
+                  <span className="text-sm font-semibold">{def?.title || widget.widget_key}</span>
+                </div>
                 <button
                   onClick={() => toggleVisible(widget.widget_key)}
-                  className="text-slate-300 hover:text-slate-500 transition-colors"
+                  className="text-slate-400 hover:text-slate-600 transition-colors"
                   title="Sembunyikan kad ini"
                 >
-                  <Eye className="w-4 h-4" />
+                  {widget.is_visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                 </button>
               </div>
-              <div className="flex items-center justify-between">
-                <div>{renderCardContent(widget.widget_key)}</div>
-                <Icon className={`w-12 h-12 ${def.iconColor}`} />
-              </div>
+              <div className="p-5">{renderWidget(widget)}</div>
             </div>
           );
         })}
       </div>
 
-      {/* Hidden cards */}
+      {/* Hidden widgets */}
       {hiddenWidgets.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-slate-400">Kad disembunyikan:</span>
-          {hiddenWidgets.map((widget) => {
-            const def = WIDGET_DEFS.find((w) => w.key === widget.widget_key);
-            return (
-              <button
-                key={widget.widget_key}
-                onClick={() => toggleVisible(widget.widget_key)}
-                className="flex items-center gap-1.5 text-xs bg-white text-slate-600 px-3 py-1.5 border border-slate-200 hover:bg-slate-50 transition-colors"
-              >
-                <EyeOff className="w-3.5 h-3.5" />
-                {def?.title} — Tunjuk semula
-              </button>
-            );
-          })}
+        <div className="mt-5 pt-4 border-t border-slate-200">
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-2">
+            Kad disembunyikan ({hiddenWidgets.length})
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {hiddenWidgets.map((widget) => {
+              const def = WIDGET_DEFS.find((w) => w.key === widget.widget_key);
+              return (
+                <button
+                  key={widget.widget_key}
+                  onClick={() => toggleVisible(widget.widget_key)}
+                  className="flex items-center gap-2 text-sm bg-slate-100 text-slate-600 px-3 py-1.5 border border-slate-200 hover:bg-slate-200 transition-colors"
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
+                  {def?.title} — Tunjuk semula
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>
