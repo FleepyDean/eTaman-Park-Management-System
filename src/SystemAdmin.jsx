@@ -9,14 +9,15 @@ import {
 
 // import { callGeminiAPI } from './gemini';
 
-import { apiFetch } from './api';
+import { apiFetch, apiJson } from './api';
 
-// Mock park data to simulate dependency lock (ADM-01)
+// Demo dependency counts for Daerah (ADM-01). Facility usage is counted by the
+// backend; Status Tanah has one backend-only hard-coded rule for "Test".
 const MOCK_PARK_USAGE = {
     daerah: { 1: 5, 2: 12 }, // District ID 1 used by 5 parks, ID 2 by 12 parks
-    'status-tanah': { 1: 20 }, 
-    facility: { 1: 15, 3: 8 }
 };
+
+const isInactiveEntity = (entity) => entity.status === 'Inactive' || entity.is_active === false;
 
 export default function SystemAdmin({ onMasterDataChange, staticUsers, showToast }) {
     const [activeModule, setActiveModule] = useState('master-data'); // master-data | user-accounts | audit-log
@@ -137,8 +138,7 @@ export default function SystemAdmin({ onMasterDataChange, staticUsers, showToast
 
     // ADM-01: Dependency Lock Implementation
     const handleDeleteEntityAttempt = (entity) => {
-        // Check mock dependency usage
-        const usageCount = MOCK_PARK_USAGE[activeEntity]?.[entity.id] || 0;
+        const usageCount = MOCK_PARK_USAGE[activeEntity]?.[entity.id] ?? entity.usage_count ?? 0;
         
         if (usageCount > 0) {
             // Block deletion, show warning
@@ -156,61 +156,59 @@ export default function SystemAdmin({ onMasterDataChange, staticUsers, showToast
             const response = await apiFetch(`/api/master/${activeEntity}/${entityToDelete.id}/delete/`, {
                 method: 'DELETE'
             });
-            const result = await response.json();
+            const result = await response.json().catch(() => null);
 
-            if (result.success) {
+            if (response.ok && result?.success) {
                 await fetchMasterData();
                 setEntityToDelete(null);
                 if (showToast) showToast('Data berjaya dipadam');
+            } else if (response.status === 409 && result?.usage_count) {
+                const blockedEntity = entityToDelete;
+                setEntityToDelete(null);
+                setDependencyWarning({ entity: blockedEntity, usageCount: result.usage_count });
             } else {
-                alert(result.error || 'Ralat memadam data');
+                alert(result?.error || 'Ralat memadam data');
             }
         } catch (error) {
             console.error('Error deleting entity:', error);
-            // Fallback mock delete for UI
-            const updater = activeEntity === 'daerah' ? setDaerahList : activeEntity === 'status-tanah' ? setStatusTanahList : setFacilityList;
-            updater(prev => prev.filter(item => item.id !== entityToDelete.id));
-            setEntityToDelete(null);
-            if (showToast) showToast('Data berjaya dipadam (Mock)');
+            alert('Ralat semasa memadam data. Sila cuba lagi.');
         } finally {
             setLoading(false);
         }
     };
 
-    const handleDeactivateEntity = (entity) => {
-        const updater = activeEntity === 'daerah' ? setDaerahList : activeEntity === 'status-tanah' ? setStatusTanahList : setFacilityList;
-        updater(prev => prev.map(item => item.id === entity.id ? { ...item, is_active: false } : item));
-        if (showToast) showToast('Data dinyahaktifkan');
-        setDependencyWarning(null);
+    const handleDeactivateEntity = async (entity) => {
+        setLoading(true);
+        try {
+            const response = await apiFetch(`/api/master/${activeEntity}/${entity.id}/deactivate/`, {
+                method: 'POST'
+            });
+            const result = await response.json().catch(() => null);
+
+            if (response.ok && result?.success) {
+                await fetchMasterData();
+                setDependencyWarning(null);
+                if (showToast) showToast('Data dinyahaktifkan');
+            } else {
+                alert(result?.error || 'Ralat menyahaktifkan data');
+            }
+        } catch (error) {
+            console.error('Error deactivating entity:', error);
+            alert('Ralat semasa menyahaktifkan data. Sila cuba lagi.');
+        } finally {
+            setLoading(false);
+        }
     };
 
     // ==================== USER ACCOUNT FUNCTIONS ====================
-    const fetchUserList = () => {
-        // Mock data – no API call needed
-        const mockUsers = [
-            {
-                id: 101, name: 'Nadia Binti Razak', username: 'nadia@jlnj.gov.my', email: 'nadia@jlnj.gov.my', pbt: 'JLNJ', district: 'Johor Bahru', role: 'JLNJ_ADMIN', status: 'active', approval_status: 'ACTIVE', last_login: '2026-06-27 09:50:12', isSystemUser: false,
-            },
-            {
-                id: 102, name: 'Ahmad Faisal Bin Omar', username: 'ahmad@mbjb.gov.my', email: 'ahmad@mbjb.gov.my', pbt: 'MBJB', district: 'Johor Bahru', role: 'PBT_OFFICER', status: 'active', approval_status: 'ACTIVE', last_login: '2026-06-27 09:55:00', isSystemUser: false,
-            },
-            {
-                id: 103, name: 'Siti Nurhaliza Binti Kamal', username: 'siti@mpkluang.gov.my', email: 'siti@mpkluang.gov.my', pbt: 'MPKluang', district: 'Kluang', role: 'PBT_OFFICER', status: 'active', approval_status: 'ACTIVE', last_login: '2026-06-27 09:45:30', isSystemUser: false,
-            },
-            {
-                id: 104, name: 'Rahim Bin Abdullah', username: 'rahim@mdkl.gov.my', email: 'rahim@mdkl.gov.my', pbt: 'MDKT', district: 'Kota Tinggi', role: 'PBT_OFFICER', status: 'inactive', approval_status: 'ACTIVE', last_login: '2026-06-20 14:30:00', isSystemUser: false,
-            },
-            {
-                id: 105, name: 'Lim Mei Ling', username: 'meiling@mpsp.gov.my', email: 'meiling@mpsp.gov.my', pbt: 'MPSegamat', district: 'Segamat', role: 'PBT_OFFICER', status: 'active', approval_status: 'ACTIVE', last_login: '2026-06-26 16:20:00', isSystemUser: false,
-            },
-            {
-                id: 106, name: 'Muthusamy A/L Rajendran', username: 'muthu@mpmuar.gov.my', email: 'muthu@mpmuar.gov.my', pbt: 'MPMuar', district: 'Muar', role: 'PBT_OFFICER', status: 'active', approval_status: 'ACTIVE', last_login: '-', isSystemUser: false,
-            },
-            // ADM-02: Pending Users (NEW)
-            { id: 201, name: 'Ali Bin Abu', email: 'ali@mpjb.gov.my', pbt: 'MPJB', district: '', role: 'PBT_OFFICER', status: 'pending', approval_status: 'PENDING', last_login: '-', isSystemUser: false },
-            { id: 202, name: 'Chong Wei Ming', email: 'chong@mbip.gov.my', pbt: 'MBIP', district: '', role: 'PBT_OFFICER', status: 'pending', approval_status: 'PENDING', last_login: '-', isSystemUser: false },
-        ];
-        setUserList(mockUsers);
+    const fetchUserList = async () => {
+        try {
+            const result = await apiJson('/api/admin/users/');
+            if (result.success) setUserList(result.data);
+        } catch (error) {
+            console.error('Error fetching users:', error);
+            setUserList([]);
+        }
     };
 
     const filteredUsers = useMemo(() => {
@@ -234,35 +232,62 @@ export default function SystemAdmin({ onMasterDataChange, staticUsers, showToast
         setUserToToggle(user);
     };
 
-    const confirmToggleUserStatus = () => {
+    const confirmToggleUserStatus = async () => {
         if (!userToToggle) return;
         const newStatus = userToToggle.status === 'active' ? 'inactive' : 'active';
-        setUserList(prev => prev.map(u => u.id === userToToggle.id ? { ...u, status: newStatus } : u));
-        if (showToast) showToast(`Akaun ${newStatus === 'active' ? 'diaktifkan' : 'dinyahaktifkan'}`);
-        setUserToToggle(null);
+        try {
+            await apiJson(`/api/admin/users/${userToToggle.id}/${newStatus === 'active' ? 'activate' : 'deactivate'}/`, {
+                method: 'POST'
+            });
+            await fetchUserList();
+            if (showToast) showToast(`Akaun ${newStatus === 'active' ? 'diaktifkan' : 'dinyahaktifkan'}`);
+            setUserToToggle(null);
+        } catch (error) {
+            alert(error.message || 'Ralat mengubah status akaun');
+        }
     };
 
-    const handleAssignUserRole = (userId, district, role) => {
-        setUserList(prev => prev.map(u => u.id === userId ? { ...u, district, role } : u));
-        setEditingUser(null);
-        if (showToast) showToast('Daerah & peranan berjaya dikemaskini');
+    const handleAssignUserRole = async (userId, district, role) => {
+        try {
+            await apiJson(`/api/admin/users/${userId}/assign/`, {
+                method: 'POST',
+                json: { district, role }
+            });
+            await fetchUserList();
+            setEditingUser(null);
+            if (showToast) showToast('Daerah & peranan berjaya dikemaskini');
+        } catch (error) {
+            alert(error.message || 'Ralat mengemas kini daerah dan peranan');
+        }
     };
 
     // ADM-02: Approve & Reject Functions
-    const handleApproveUser = (userId, district, role) => {
-        setUserList(prev => prev.map(u => 
-            u.id === userId ? { ...u, approval_status: 'ACTIVE', status: 'active', district, role } : u
-        ));
-        setEditingUser(null);
-        if (showToast) showToast('Pendaftaran pengguna berjaya diluluskan');
+    const handleApproveUser = async (userId, district, role) => {
+        try {
+            await apiJson(`/api/admin/users/${userId}/approve/`, {
+                method: 'POST',
+                json: { district, role }
+            });
+            await fetchUserList();
+            setEditingUser(null);
+            if (showToast) showToast('Pendaftaran pengguna berjaya diluluskan');
+        } catch (error) {
+            alert(error.message || 'Ralat meluluskan pendaftaran');
+        }
     };
 
-    const handleRejectUser = (userId, reason) => {
-        setUserList(prev => prev.map(u => 
-            u.id === userId ? { ...u, approval_status: 'REJECTED', status: 'rejected', rejection_reason: reason } : u
-        ));
-        setEditingUser(null);
-        if (showToast) showToast('Pendaftaran pengguna ditolak');
+    const handleRejectUser = async (userId, reason) => {
+        try {
+            await apiJson(`/api/admin/users/${userId}/reject/`, {
+                method: 'POST',
+                json: { reason }
+            });
+            await fetchUserList();
+            setEditingUser(null);
+            if (showToast) showToast('Pendaftaran pengguna ditolak');
+        } catch (error) {
+            alert(error.message || 'Ralat menolak pendaftaran');
+        }
     };
 
     // ==================== AUDIT LOG FUNCTIONS ====================
@@ -296,9 +321,34 @@ export default function SystemAdmin({ onMasterDataChange, staticUsers, showToast
             }
         ];
 
-        // Apply client‑side filtering
-        let filtered = mockData;
-        if (auditFilterUser) filtered = filtered.filter(log => log.user_email.includes(auditFilterUser));
+        // Real database logs are merged with the retained demo entries.
+        let realData = [];
+        try {
+            let currentPage = 1;
+            let totalPages = 1;
+            do {
+                const result = await apiJson(`/api/admin/audit-logs/?page=${currentPage}`);
+                realData = realData.concat((result.data || []).map(log => ({
+                    ...log,
+                    id: `real-${log.id}`,
+                })));
+                totalPages = result.total_pages || 1;
+                currentPage += 1;
+            } while (currentPage <= totalPages && currentPage <= 100);
+        } catch (error) {
+            console.error('Error fetching audit logs:', error);
+        }
+
+        const combined = [...realData, ...mockData].sort(
+            (a, b) => String(b.timestamp).localeCompare(String(a.timestamp))
+        );
+
+        // Apply client-side filtering
+        let filtered = combined;
+        if (auditFilterUser) {
+            const search = auditFilterUser.toLowerCase();
+            filtered = filtered.filter(log => String(log.user_email).toLowerCase().includes(search));
+        }
         if (auditFilterAction) filtered = filtered.filter(log => log.action_type === auditFilterAction);
         if (auditFilterStartDate) filtered = filtered.filter(log => log.timestamp >= auditFilterStartDate);
         if (auditFilterEndDate) filtered = filtered.filter(log => log.timestamp <= auditFilterEndDate + ' 23:59:59');
@@ -536,13 +586,13 @@ function MasterDataManagement({
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                             {filteredList.map((entity, idx) => (
-                                <tr key={entity.id || idx} className={`hover:bg-slate-50 ${entity.is_active === false ? 'opacity-50' : ''}`}>
+                                <tr key={entity.id || idx} className={`hover:bg-slate-50 ${isInactiveEntity(entity) ? 'opacity-50' : ''}`}>
                                     <td className="p-4 font-medium text-slate-800 text-sm">
                                         {entity.nama}
                                         {activeEntity === 'status-tanah' && <p className="text-xs text-slate-500">{entity.keterangan}</p>}
                                     </td>
                                     <td className="p-4 text-sm">
-                                        {entity.is_active === false ? <span className="text-red-600 text-xs font-bold bg-red-50 px-2 py-1 rounded">Tidak Aktif</span> : <span className="text-green-600 text-xs font-bold bg-green-50 px-2 py-1 rounded">Aktif</span>}
+                                        {isInactiveEntity(entity) ? <span className="text-red-600 text-xs font-bold bg-red-50 px-2 py-1 rounded">Tidak Aktif</span> : <span className="text-green-600 text-xs font-bold bg-green-50 px-2 py-1 rounded">Aktif</span>}
                                     </td>
                                     <td className="p-4 text-right">
                                         <div className="flex justify-end gap-1">
@@ -686,7 +736,9 @@ function UserAccountManagement({
                             <tr key={user.id} className="hover:bg-slate-50">
                                 <td className="p-4">
                                     <p className="font-mono text-sm text-slate-800 font-medium">{user.username || user.email}</p>
-                                    <p className="text-xs text-slate-500">{user.name}</p>
+                                    <p className="text-xs text-slate-500">
+                                        {user.name && user.name !== user.username ? user.name : user.email}
+                                    </p>
                                 </td>
                                 <td className="p-4 text-sm text-slate-600">{user.pbt || '-'} <br/><span className="text-xs">{user.district || '-'}</span></td>
                                 <td className="p-4">
@@ -811,6 +863,9 @@ function AuditLogModule({
         { value: 'DELETE', label: 'Padam' },
         { value: 'DEACTIVATE', label: 'Nyahaktifkan' },
         { value: 'ACTIVATE', label: 'Aktifkan' },
+        { value: 'APPROVE', label: 'Luluskan' },
+        { value: 'REJECT', label: 'Tolak' },
+        { value: 'LOGIN', label: 'Log Masuk' },
         { value: 'ROLLBACK', label: 'Rollback' },
     ];
 
@@ -880,7 +935,7 @@ function AuditLogModule({
                                 </tr>
                                 
                                 {/* ADM-03: Expanded Before/After View */}
-                                {expandedLogId === log.id && log.field_changes && (
+                                {expandedLogId === log.id && Array.isArray(log.field_changes) && log.field_changes.length > 0 && (
                                     <tr className="bg-slate-50 border-l-4 border-blue-500">
                                         <td colSpan="5" className="p-4">
                                             <div className="mb-3 flex justify-between items-center">
@@ -966,6 +1021,8 @@ function getActionBadgeColor(actionType) {
         case 'LOGOUT': return 'bg-slate-100 text-slate-700';
         case 'DEACTIVATE': return 'bg-orange-100 text-orange-700';
         case 'ACTIVATE': return 'bg-green-100 text-green-700';
+        case 'APPROVE': return 'bg-green-100 text-green-700';
+        case 'REJECT': return 'bg-red-100 text-red-700';
         case 'EXPORT': return 'bg-indigo-100 text-indigo-700';
         case 'IMPORT': return 'bg-teal-100 text-teal-700';
         case 'ROLLBACK': return 'bg-purple-100 text-purple-700';
