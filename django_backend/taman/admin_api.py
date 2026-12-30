@@ -3,6 +3,7 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.contrib.auth.models import User
 from django.views.decorators.csrf import csrf_exempt
+from .authz import require_admin, require_admin_to_write
 from .models import Daerah, StatusTanah, Facility, UserProfile, AuditLog
 
 
@@ -20,6 +21,7 @@ def parse_json_body(request):
 
 # MASTER DATA: DAERAH
 @csrf_exempt
+@require_admin_to_write
 def daerah_list(request):
     if request.method == 'GET':
         data = list(Daerah.objects.values())
@@ -38,6 +40,7 @@ def daerah_list(request):
     return error_resp('Method not allowed', 405)
 
 @csrf_exempt
+@require_admin_to_write
 def daerah_update(request, pk):
     if request.method == 'PUT':
         body = parse_json_body(request)
@@ -55,6 +58,7 @@ def daerah_update(request, pk):
     return error_resp('Method not allowed', 405)
 
 @csrf_exempt
+@require_admin_to_write
 def daerah_delete(request, pk):
     if request.method == 'DELETE':
         obj = get_object_or_404(Daerah, pk=pk)
@@ -68,6 +72,7 @@ def daerah_delete(request, pk):
 
 # MASTER DATA: STATUS TANAH
 @csrf_exempt
+@require_admin_to_write
 def status_tanah_list(request):
     if request.method == 'GET':
         data = list(StatusTanah.objects.values())
@@ -89,6 +94,7 @@ def status_tanah_list(request):
     return error_resp('Method not allowed', 405)
 
 @csrf_exempt
+@require_admin_to_write
 def status_tanah_update(request, pk):
     if request.method == 'PUT':
         body = parse_json_body(request)
@@ -107,6 +113,7 @@ def status_tanah_update(request, pk):
     return error_resp('Method not allowed', 405)
 
 @csrf_exempt
+@require_admin_to_write
 def status_tanah_delete(request, pk):
     if request.method == 'DELETE':
         obj = get_object_or_404(StatusTanah, pk=pk)
@@ -118,6 +125,7 @@ def status_tanah_delete(request, pk):
 
 # MASTER DATA: FACILITY 
 @csrf_exempt
+@require_admin_to_write
 def facility_list(request):
     if request.method == 'GET':
         data = list(Facility.objects.values())
@@ -139,6 +147,7 @@ def facility_list(request):
     return error_resp('Method not allowed', 405)
 
 @csrf_exempt
+@require_admin_to_write
 def facility_update(request, pk):
     if request.method == 'PUT':
         body = parse_json_body(request)
@@ -157,6 +166,7 @@ def facility_update(request, pk):
     return error_resp('Method not allowed', 405)
 
 @csrf_exempt
+@require_admin_to_write
 def facility_delete(request, pk):
     if request.method == 'DELETE':
         obj = get_object_or_404(Facility, pk=pk)
@@ -168,6 +178,7 @@ def facility_delete(request, pk):
 
 # USER ACCOUNT MANAGEMENT 
 @csrf_exempt
+@require_admin
 def user_list(request):
     if request.method == 'GET':
         users = User.objects.select_related('profile').all()
@@ -187,6 +198,7 @@ def user_list(request):
     return error_resp('Method not allowed', 405)
 
 
+@require_admin
 def user_toggle_status(request, pk, action):
     if request.method == 'POST':
         user = get_object_or_404(User, pk=pk)
@@ -205,6 +217,7 @@ def user_toggle_status(request, pk, action):
     return error_resp('Method not allowed', 405)
 
 @csrf_exempt
+@require_admin
 def user_assign_role(request, pk):
     if request.method == 'POST':
         body = parse_json_body(request)
@@ -226,6 +239,7 @@ def user_assign_role(request, pk):
 
 # AUDIT LOG 
 @csrf_exempt
+@require_admin
 def audit_log_list(request):
     if request.method == 'GET':
         queryset = AuditLog.objects.select_related('user').all()

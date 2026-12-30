@@ -98,6 +98,28 @@ def require_user(view):
     return wrapper
 
 
+def require_admin(view):
+    """Allow only signed-in JLNJ administrators."""
+    @wraps(view)
+    @require_user
+    def wrapper(request, *args, **kwargs):
+        if not is_admin(get_api_user(request)):
+            return error_response('Hanya pentadbir JLNJ dibenarkan.', 403)
+        return view(request, *args, **kwargs)
+    return wrapper
+
+
+def require_admin_to_write(view):
+    """Anyone may read; only JLNJ administrators may change data."""
+    guarded = require_admin(view)
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        handler = view if request.method in ('GET', 'HEAD', 'OPTIONS') else guarded
+        return handler(request, *args, **kwargs)
+    return wrapper
+
+
 def require_park_manager(view):
     """For views taking a park pk: load the park and enforce jurisdiction."""
     @wraps(view)

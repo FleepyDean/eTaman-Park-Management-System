@@ -9,8 +9,7 @@ import {
 
 // import { callGeminiAPI } from './gemini';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? '' : 'http://localhost:8000');
-const apiUrl = (path) => `${API_BASE_URL}${path}`;
+import { apiFetch } from './api';
 
 // Mock park data to simulate dependency lock (ADM-01)
 const MOCK_PARK_USAGE = {
@@ -69,9 +68,9 @@ export default function SystemAdmin({ onMasterDataChange, staticUsers, showToast
     const fetchMasterData = async () => {
         try {
             const [daerahRes, statusRes, facilityRes] = await Promise.all([
-                fetch(apiUrl('/api/master/daerah/')),
-                fetch(apiUrl('/api/master/status-tanah/')),
-                fetch(apiUrl('/api/master/facility/'))
+                apiFetch('/api/master/daerah/'),
+                apiFetch('/api/master/status-tanah/'),
+                apiFetch('/api/master/facility/')
             ]);
             const daerahData = await daerahRes.json();
             const statusData = await statusRes.json();
@@ -113,7 +112,7 @@ export default function SystemAdmin({ onMasterDataChange, staticUsers, showToast
                 : `/api/master/${activeEntity}/create/`;
             const method = editingEntity ? 'PUT' : 'POST';
 
-            const response = await fetch(apiUrl(endpoint), {
+            const response = await apiFetch(endpoint, {
                 method,
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(formData)
@@ -154,7 +153,7 @@ export default function SystemAdmin({ onMasterDataChange, staticUsers, showToast
         if (!entityToDelete) return;
         setLoading(true);
         try {
-            const response = await fetch(apiUrl(`/api/master/${activeEntity}/${entityToDelete.id}/delete/`), {
+            const response = await apiFetch(`/api/master/${activeEntity}/${entityToDelete.id}/delete/`, {
                 method: 'DELETE'
             });
             const result = await response.json();

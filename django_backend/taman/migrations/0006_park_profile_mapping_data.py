@@ -4,7 +4,8 @@
   themselves are untouched, so no quantity or condition is invented for old records.
 * Creates the existing eTaman login accounts as Django users so the API can check
   permissions. Existing users are never modified. Set ETAMAN_SEED_DEMO_USERS=false
-  to skip, and change these passwords on any public deployment.
+  to skip. On a public deployment set ETAMAN_ADMIN_PASSWORD and ETAMAN_OFFICER_PASSWORD
+  before the first migrate, because the defaults are visible in the source code.
 """
 import os
 
@@ -43,8 +44,10 @@ def seed_accounts(apps, schema_editor):
         return
     User = apps.get_model('auth', 'User')
     UserProfile = apps.get_model('taman', 'UserProfile')
-    accounts = [('adminjlnj', 'admin123', 'JLNJ_ADMIN', '', 'Admin JLNJ')]
-    accounts += [(f'pbt{code.lower()}', 'pbt123', 'PBT_OFFICER', code, code) for code in OFFICER_PBTS]
+    admin_password = os.getenv('ETAMAN_ADMIN_PASSWORD') or 'admin123'
+    officer_password = os.getenv('ETAMAN_OFFICER_PASSWORD') or 'pbt123'
+    accounts = [('adminjlnj', admin_password, 'JLNJ_ADMIN', '', 'Admin JLNJ')]
+    accounts += [(f'pbt{code.lower()}', officer_password, 'PBT_OFFICER', code, code) for code in OFFICER_PBTS]
     for username, password, role, pbt_code, display_name in accounts:
         if User.objects.filter(username=username).exists():
             continue
