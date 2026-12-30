@@ -154,7 +154,7 @@ cd django_backend
 python manage.py test taman
 ```
 
-Manual, using the local demo accounts `adminjlnj / admin123` and `pbtmbjb / pbt123`:
+Manual, using the local demo accounts `adminjlnj / admin123` and `pbtmbjb / staff123`:
 
 | Area | Steps | Expected |
 |------|-------|----------|

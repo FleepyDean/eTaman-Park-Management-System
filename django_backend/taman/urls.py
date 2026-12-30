@@ -30,6 +30,7 @@ urlpatterns = [
 
     # Authentication
     path('api/auth/login/', auth_api.api_login, name='api_login'),
+    path('api/auth/register/', auth_api.api_register, name='api_register'),
     path('api/auth/me/', auth_api.api_me, name='api_me'),
     path('api/auth/change-password/', auth_api.api_change_password, name='api_change_password'),
 
@@ -63,17 +64,21 @@ urlpatterns = [
     path('api/master/status-tanah/create/', admin_api.status_tanah_list, name='status_tanah_create'),
     path('api/master/status-tanah/<int:pk>/update/', admin_api.status_tanah_update, name='status_tanah_update'),
     path('api/master/status-tanah/<int:pk>/delete/', admin_api.status_tanah_delete, name='status_tanah_delete'),
+    path('api/master/status-tanah/<int:pk>/deactivate/', admin_api.status_tanah_deactivate, name='status_tanah_deactivate'),
 
     # Master Data (Facility)
     path('api/master/facility/', admin_api.facility_list, name='facility_list'),
     path('api/master/facility/create/', admin_api.facility_list, name='facility_create'),
     path('api/master/facility/<int:pk>/update/', admin_api.facility_update, name='facility_update'),
     path('api/master/facility/<int:pk>/delete/', admin_api.facility_delete, name='facility_delete'),
+    path('api/master/facility/<int:pk>/deactivate/', admin_api.facility_deactivate, name='facility_deactivate'),
 
     # User Account Management (For System Admin)
     path('api/admin/users/', admin_api.user_list, name='admin_user_list'),
-    path('api/admin/users/<int:pk>/<str:action>/', admin_api.user_toggle_status, name='admin_user_toggle'),
+    path('api/admin/users/<int:pk>/approve/', admin_api.user_approve, name='admin_user_approve'),
+    path('api/admin/users/<int:pk>/reject/', admin_api.user_reject, name='admin_user_reject'),
     path('api/admin/users/<int:pk>/assign/', admin_api.user_assign_role, name='admin_user_assign'),
+    path('api/admin/users/<int:pk>/<str:action>/', admin_api.user_toggle_status, name='admin_user_toggle'),
 
     # Audit Logs (For System Admin)
     path('api/admin/audit-logs/', admin_api.audit_log_list, name='audit_log_list'),

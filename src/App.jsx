@@ -273,18 +273,7 @@ function LoginPage({ onLogin, onGuest, notice, onSwitchToRegister, onSwitchToFor
         finishLogin(result.user, result.token);
         return;
       }
-      // Akaun yang didaftar sendiri tiada rekod pelayan: akses paparan sahaja.
-      const local = USERS.find(u => !BUILTIN_USERNAMES.has(u.username) && u.username === name && u.password === password);
-      if (!local) {
-        setError(response.status === 401 ? result.error : 'Ralat pelayan. Sila cuba lagi.');
-      } else if (local.email && local.emailVerified === false) {
-        setError('Sila sahkan emel anda terlebih dahulu.');
-      } else {
-        const user = { ...local, pbtCode: null };
-        delete user.password;
-        finishLogin(user, null);
-        return;
-      }
+      setError(result?.error || (response.status === 401 ? 'Nama pengguna atau kata laluan tidak sah.' : 'Ralat pelayan. Sila cuba lagi.'));
     } catch {
       setError('Tidak dapat menghubungi pelayan. Sila cuba lagi.');
     }
@@ -414,7 +403,7 @@ function RegisterPage({ onBack }) {
   const [registered, setRegistered] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccessMessage('');
@@ -430,58 +419,30 @@ function RegisterPage({ onBack }) {
       setError('Kata laluan tidak sepadan.');
       return;
     }
+    if (password.length < 8) {
+      setError('Kata laluan mestilah sekurang-kurangnya 8 aksara.');
+      return;
+    }
     setLoading(true);
-    setTimeout(async () => {
+    try {
       const uname = username.trim();
       const emailAddress = email.trim().toLowerCase();
-      
-      const exists = USERS.some(u => u.username === uname || (u.email && u.email.toLowerCase() === emailAddress));
-      if (exists) {
-        setError('Nama pengguna atau emel telah wujud. Sila pilih yang lain.');
-        setLoading(false);
+      const response = await apiFetch('/api/auth/register/', {
+        method: 'POST',
+        json: { username: uname, email: emailAddress, password },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success) {
+        setError(result?.error || 'Pendaftaran gagal. Sila cuba lagi.');
         return;
       }
-
-      const verificationCode = generateVerificationCode();
-      const newUser = {
-        username: uname,
-        password,
-        role: 'PBT',
-        displayName: uname,
-        pbtCode: null,
-        email: emailAddress,
-        office: '',
-        employeeNumber: '',
-        emailVerified: false,
-        verificationCode
-      };
-      let persistedUser = newUser;
-      let savedToDb = false;
-
-      try {
-        const response = await fetch(apiUrl('/api/users/create/'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(newUser)
-        });
-        const result = await response.json();
-        if (response.ok && result.success) {
-          persistedUser = { ...newUser, ...result.data, emailVerified: false, verificationCode };
-          savedToDb = true;
-        } else {
-          console.warn('User registration API failed', result);
-        }
-      } catch (err) {
-        console.warn('User registration API unavailable, falling back to local storage', err);
-      }
-
-      USERS.push(persistedUser);
-      saveUserToLocalStorage(persistedUser);
-
-      setLoading(false);
       setRegistered(true);
-      setSuccessMessage(`Pendaftaran berjaya! Kod pengesahan emel anda ialah ${verificationCode}. Sila sahkan emel sebelum log masuk.`);
-    }, 500);
+      setSuccessMessage('Pendaftaran berjaya! Akaun anda sedang menunggu kelulusan Pentadbir JLNJ. Anda boleh log masuk selepas akaun diluluskan.');
+    } catch {
+      setError('Tidak dapat menghubungi pelayan. Sila cuba lagi.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

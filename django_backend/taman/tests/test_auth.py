@@ -5,7 +5,7 @@ from .base import ParkTestCase, png_upload
 
 class LoginTests(ParkTestCase):
     def test_existing_accounts_can_log_in(self):
-        response = self.post('/api/auth/login/', {'username': 'pbtmbjb', 'password': 'pbt123'})
+        response = self.post('/api/auth/login/', {'username': 'pbtmbjb', 'password': 'staff123'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['user']['role'], 'PBT')
         self.assertEqual(response.json()['user']['pbtCode'], 'MBJB')
@@ -17,7 +17,7 @@ class LoginTests(ParkTestCase):
         self.assertEqual(self.post('/api/auth/login/', {'username': 'pbtmbjb', 'password': 'x'}).status_code, 401)
         headers = self.auth(self.officer)
         UserProfile.objects.filter(user=self.officer).update(status='Inactive')
-        self.assertEqual(self.post('/api/auth/login/', {'username': 'pbtmbjb', 'password': 'pbt123'}).status_code, 401)
+        self.assertEqual(self.post('/api/auth/login/', {'username': 'pbtmbjb', 'password': 'staff123'}).status_code, 401)
         self.assertEqual(self.client.get('/api/auth/me/', **headers).status_code, 401)
 
     def test_changing_password_revokes_old_token(self):
