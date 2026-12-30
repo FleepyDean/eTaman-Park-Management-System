@@ -356,6 +356,20 @@ const initialData = [
 ];
 
 const SENARAI_DAERAH = ['Johor Bahru', 'Kluang', 'Batu Pahat', 'Muar', 'Kulai', 'Kota Tinggi', 'Segamat', 'Pontian', 'Mersing', 'Tangkak'];
+
+// Padanan daerah → PBT (auto-isi PBT apabila daerah dipilih)
+const PBT_DAERAH_MAP = {
+  'Johor Bahru': 'MBJB',
+  'Kluang': 'MPKluang',
+  'Batu Pahat': 'MPBP',
+  'Muar': 'MPMuar',
+  'Kulai': 'MPKulai',
+  'Kota Tinggi': 'MDKT',
+  'Segamat': 'MPSegamat',
+  'Pontian': 'MPPn',
+  'Mersing': 'MDMersing',
+  'Tangkak': 'MDTangkak',
+};
 const JENIS_TAMAN = ['Lot Permainan', 'Padang Permainan', 'Taman Kejiranan', 'Taman Tempatan', 'Taman Bandaran', 'Taman Wilayah', 'Taman Nasional'];
 
 // source: https://jkt.kpkt.gov.my/data-pbt-senarai_pbt/
@@ -1136,8 +1150,7 @@ export default function SistemPengurusanTaman() {
   const [filterKemudahan, setFilterKemudahan] = useState({
     tandas: false, playground: false, parking: false, surau: false
   });
-
-    // VIS-03: tapisan berbilang kriteria + preset
+  // VIS-03: tapisan berbilang kriteria + preset
   const [filterMinArea, setFilterMinArea] = useState('');
   const [filterMaxArea, setFilterMaxArea] = useState('');
   const [filterUpdatedFrom, setFilterUpdatedFrom] = useState('');
@@ -1162,7 +1175,7 @@ export default function SistemPengurusanTaman() {
   const [profileFormData, setProfileFormData] = useState({displayName: '', email: '', password: '', employeeNumber: '', office: ''});
 
   // Fetch data from Django API
-    useEffect(() => {
+  useEffect(() => {
     fetchTamanList();
     fetchMasterDaerah();
     fetchFilterPresets(); // VIS-03
@@ -1203,7 +1216,7 @@ export default function SistemPengurusanTaman() {
     }
   };
 
-    // VIS-03 — saved filter presets
+  // VIS-03 — saved filter presets
   const fetchFilterPresets = async () => {
     if (!getToken()) return;
     try {
@@ -1565,6 +1578,7 @@ export default function SistemPengurusanTaman() {
   };
 
   // --- FILTER & SEARCH LOGIC (MODUL 3) ---
+
   // VIS-03: validation for the area / date ranges
   const areaRangeInvalid = (
     (filterMinArea && isNaN(parseFloat(filterMinArea))) ||
@@ -1580,14 +1594,13 @@ export default function SistemPengurusanTaman() {
   );
 
   const filteredTaman = useMemo(() => {
-    if (areaRangeInvalid || updatedRangeInvalid) return [];
     return tamanList.filter(t => {
-      const matchSearch = t.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      const matchSearch = t.nama.toLowerCase().includes(searchQuery.toLowerCase()) || 
                           t.lokasi.toLowerCase().includes(searchQuery.toLowerCase());
       const matchDaerah = filterDaerah ? t.daerah === filterDaerah : true;
       const matchJenis = filterJenis ? t.jenis === filterJenis : true;
       const matchPBT = filterPBT ? (t.PBT === filterPBT || t.PBT === SENARAI_PBT.find(p => p.fullName === filterPBT)?.code) : true;
-
+      
       const matchTandas = filterKemudahan.tandas ? t.kemudahan.tandas : true;
       const matchPlayground = filterKemudahan.playground ? t.kemudahan.playground : true;
       const matchParking = filterKemudahan.parking ? t.kemudahan.parking : true;
@@ -1932,7 +1945,7 @@ export default function SistemPengurusanTaman() {
                     <span className="text-slate-600">{KEMUDAHAN_LABELS[key]}</span>
                   </label>
                 ))}
-                  {(searchQuery || filterDaerah || filterJenis || filterPBT || scoreFilter || scoreSort ||
+                {(searchQuery || filterDaerah || filterJenis || filterPBT || scoreFilter || scoreSort ||
                   filterMinArea || filterMaxArea || filterUpdatedFrom || filterUpdatedTo ||
                   Object.values(filterKemudahan).some(Boolean)) && (
                   <button 
@@ -1950,72 +1963,71 @@ export default function SistemPengurusanTaman() {
                   </button>
                 )}
               </div>
+            </div>
 
-                            {/* VIS-03: Tapisan berbilang kriteria (keluasan & tarikh kemas kini) */}
-              <div className="flex flex-wrap items-end gap-4 pt-3 border-t border-slate-100">
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
-                    Keluasan Min (ekar)
-                  </label>
-                  <input
-                    type="number" min="0" step="0.01"
-                    value={filterMinArea}
-                    onChange={(e) => setFilterMinArea(e.target.value)}
-                    className="w-32 px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
-                    placeholder="0"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
-                    Keluasan Maks (ekar)
-                  </label>
-                  <input
-                    type="number" min="0" step="0.01"
-                    value={filterMaxArea}
-                    onChange={(e) => setFilterMaxArea(e.target.value)}
-                    className="w-32 px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
-                    placeholder="∞"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
-                    Kemas Kini Dari
-                  </label>
-                  <input
-                    type="date"
-                    value={filterUpdatedFrom}
-                    onChange={(e) => setFilterUpdatedFrom(e.target.value)}
-                    className="px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
-                    Kemas Kini Hingga
-                  </label>
-                  <input
-                    type="date"
-                    value={filterUpdatedTo}
-                    onChange={(e) => setFilterUpdatedTo(e.target.value)}
-                    className="px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <FilterPresets
-                  criteria={currentFilterCriteria}
-                  presets={filterPresets}
-                  activePreset={activePreset}
-                  error={filterError}
-                  onSave={saveFilterPreset}
-                  onApply={applyFilterPreset}
-                  onDelete={deleteFilterPreset}
-                  onClearError={() => setFilterError('')}
+            {/* VIS-03: Tapisan berbilang kriteria (keluasan & tarikh kemas kini) */}
+            <div className="flex flex-wrap items-end gap-4 pt-3 border-t border-slate-100">
+              <div>
+                <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                  Keluasan Min (ekar)
+                </label>
+                <input
+                  type="number" min="0" step="0.01"
+                  value={filterMinArea}
+                  onChange={(e) => setFilterMinArea(e.target.value)}
+                  className="w-32 px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                  placeholder="0"
                 />
               </div>
-
-              {/* VIS-03: kiraan padanan masa nyata */}
-              <div className="pt-3 border-t border-slate-100 text-sm text-slate-600">
-                <span className="font-semibold text-blue-700">{filteredTaman.length}</span> taman dipadankan
+              <div>
+                <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                  Keluasan Maks (ekar)
+                </label>
+                <input
+                  type="number" min="0" step="0.01"
+                  value={filterMaxArea}
+                  onChange={(e) => setFilterMaxArea(e.target.value)}
+                  className="w-32 px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                  placeholder="∞"
+                />
               </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                  Kemas Kini Dari
+                </label>
+                <input
+                  type="date"
+                  value={filterUpdatedFrom}
+                  onChange={(e) => setFilterUpdatedFrom(e.target.value)}
+                  className="px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">
+                  Kemas Kini Hingga
+                </label>
+                <input
+                  type="date"
+                  value={filterUpdatedTo}
+                  onChange={(e) => setFilterUpdatedTo(e.target.value)}
+                  className="px-3 py-1.5 border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <FilterPresets
+                criteria={currentFilterCriteria}
+                presets={filterPresets}
+                activePreset={activePreset}
+                error={filterError}
+                onSave={saveFilterPreset}
+                onApply={applyFilterPreset}
+                onDelete={deleteFilterPreset}
+                onClearError={() => setFilterError('')}
+              />
+            </div>
 
+            {/* VIS-03: kiraan padanan masa nyata */}
+            <div className="pt-3 border-t border-slate-100 text-sm text-slate-600">
+              <span className="font-semibold text-blue-700">{filteredTaman.length}</span> taman dipadankan
             </div>
 
             {/* Bulk Action Bar */}
@@ -2468,13 +2480,18 @@ const withCurrent = (options, value) => (value && !options.includes(value) ? [va
 
 function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList = [], user, section }) {
   const isOfficer = user.role === 'PBT';
-  const ownPBT = isOfficer && user.pbtCode ? SENARAI_PBT.find(p => p.code === user.pbtCode)?.fullName || user.pbtCode : null;
+  const officerPbtCode = isOfficer && user.pbtCode ? user.pbtCode : null;
+  const ownPBT = officerPbtCode ? SENARAI_PBT.find(p => p.code === officerPbtCode)?.fullName || officerPbtCode : null;
   const ownDistrict = isOfficer && !user.pbtCode ? user.district : null;
+  // Pegawai PBT berkod (cth MBJB) — daerah diikat kepada daerah PBT tersebut
+  const lockedDaerah = officerPbtCode
+    ? Object.entries(PBT_DAERAH_MAP).find(([, code]) => code === officerPbtCode)?.[0]
+    : ownDistrict;
 
   const [formData, setFormData] = useState(() => {
     const source = tamanSediaAda || {};
     return {
-      nama: source.nama || '', lokasi: source.lokasi || '', daerah: source.daerah || ownDistrict || '',
+            nama: source.nama || '', lokasi: source.lokasi || '', daerah: source.daerah || lockedDaerah || '',
       keluasan: source.keluasan || '', jenis: source.jenis || '', PBT: tamanSediaAda ? source.PBT || '' : ownPBT || '',
       latitude: source.latitude || '', longitude: source.longitude || '',
       kemudahan: source.kemudahan || { tandas: false, playground: false, parking: false, surau: false },
@@ -2508,9 +2525,20 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
     if (errors.length) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [errors]);
 
-  const handleChange = (e) => {
+    const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  // Pilih daerah → auto-isi PBT yang sepadan (elak PBT & daerah tak sepadan)
+  const pbtForDaerah = (daerah) => {
+    const code = PBT_DAERAH_MAP[(daerah || '').trim()];
+    const pbt = SENARAI_PBT.find(p => p.code === code);
+    return pbt ? pbt.fullName : '';
+  };
+  const handleDaerahChange = (e) => {
+    const nilai = e.target.value;
+    setFormData(prev => ({ ...prev, daerah: nilai, PBT: pbtForDaerah(nilai) }));
   };
 
   const handleFileSelect = (e) => {
@@ -2680,7 +2708,7 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">Daerah <span className="text-red-500">*</span></label>
-              <select required name="daerah" value={formData.daerah} onChange={handleChange} disabled={Boolean(ownDistrict)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
+                            <select required name="daerah" value={formData.daerah || lockedDaerah} onChange={handleDaerahChange} disabled={Boolean(lockedDaerah)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
                 <option value="" disabled>Pilih Daerah</option>
                 {withCurrent(daerahList.length ? daerahList : SENARAI_DAERAH, formData.daerah).map(d => <option key={d} value={d}>{d}</option>)}
               </select>
@@ -2698,10 +2726,14 @@ function BorangTaman({ tamanSediaAda, onSaved, onRefresh, onCancel, daerahList =
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium text-slate-700">PBT</label>
-              <select name="PBT" value={formData.PBT} onChange={handleChange} disabled={Boolean(ownPBT)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
-                <option value="">Pilih PBT</option>
+                            <select name="PBT" value={formData.PBT || ownPBT} onChange={handleChange} disabled={Boolean(ownPBT)} className="w-full px-4 py-2 border border-slate-300 focus:outline-none focus:border-blue-500 bg-white disabled:bg-slate-50">
+                                <option value="">Pilih PBT</option>
                 {formData.PBT && !SENARAI_PBT.some(p => p.fullName === formData.PBT) && <option value={formData.PBT}>{formData.PBT}</option>}
-                {SENARAI_PBT.map(pbt => <option key={pbt.code} value={pbt.fullName}>{pbt.fullName}</option>)}
+                {SENARAI_PBT.filter((pbt) => {
+                  if (!formData.daerah) return true;
+                  const mappedDaerah = Object.entries(PBT_DAERAH_MAP).find(([, code]) => code === pbt.code)?.[0];
+                  return mappedDaerah === formData.daerah || pbt.fullName === formData.PBT;
+                }).map(pbt => <option key={pbt.code} value={pbt.fullName}>{pbt.fullName}</option>)}
               </select>
             </div>
             <div id="form-coordinates" className="space-y-1 scroll-mt-6">
@@ -3495,13 +3527,20 @@ function LaporanStatistik({ tamanList }) {
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
   }, [filteredTaman]);
 
-  // Kiraan mengikut Jenis
+      // Kiraan mengikut Jenis
   const taburanJenis = useMemo(() => {
     const counts = {};
     filteredTaman.forEach(t => {
       counts[t.jenis] = (counts[t.jenis] || 0) + 1;
     });
     return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  }, [filteredTaman]);
+
+  // Kedudukan taman mengikut keluasan (terbesar dahulu), untuk daerah yang dipilih
+  const keluasanRanked = useMemo(() => {
+    return [...filteredTaman]
+      .map((t) => ({ ...t, keluasanNum: parseFloat(t.keluasan) || 0 }))
+      .sort((a, b) => b.keluasanNum - a.keluasanNum);
   }, [filteredTaman]);
 
   const generateAIInsights = async () => {
@@ -3775,6 +3814,18 @@ const daerahChartData = {
   ],
 };
 
+const keluasanChartData = {
+  labels: keluasanRanked.slice(0, 10).map((t) => t.nama),
+
+  datasets: [
+    {
+      label: 'Keluasan (Ekar)',
+      data: keluasanRanked.slice(0, 10).map((t) => t.keluasanNum),
+      backgroundColor: '#2563eb',
+    },
+  ],
+};
+
 const jenisChartData = {
   labels: taburanJenis.map(([jenis]) => jenis),
 
@@ -3817,81 +3868,51 @@ const PBT_LOGOS = {
     <>
     
     <div id="dashboard-report" className="space-y-8">
-      <div className="flex items-center justify-between pb-6 border-b border-slate-200">
+            <div className="flex items-center justify-between pb-6 border-b border-slate-200">
         <div>
           <h2 className="text-xl font-semibold text-slate-900 tracking-tight">{selectedPBT.fullName}</h2>
           <p className="text-sm text-slate-500 mt-1">Laporan & Analitik Data</p>
         </div>
-
         <div className="flex items-center gap-2">
-
-  <button
-    onClick={generatePDFReport}
-    className="bg-blue-600 text-white px-4 py-2 text-sm font-medium hover:bg-blue-700 transition-colors"
-  >
-    Jana PDF Report
-  </button>
-
-  <button
-    onClick={() => {
-      setSelectedPBT(null);
-      setAiInsights("");
-    }}
-    className="flex items-center space-x-2 bg-slate-100 text-slate-700 px-4 py-2 text-sm font-medium hover:bg-slate-200 transition-colors"
-  >
-    <ArrowLeft className="w-4 h-4" />
-    <span>Kembali ke Senarai PBT</span>
-  </button>
-
-</div>
-      </div>
-
-      
-      
-      {/* Kad Ringkasan */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-white p-6 border-l-4 border-l-blue-600 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wider">Jumlah Taman</p>
-            <h3 className="text-3xl font-bold text-slate-800">{jumlahTaman}</h3>
-          </div>
-          <Trees className="w-12 h-12 text-blue-100" />
-        </div>
-        <div className="bg-white p-6 border-l-4 border-l-slate-600 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wider">Jumlah Keluasan (Ekar)</p>
-            <h3 className="text-3xl font-bold text-slate-800">{jumlahKeluasan.toFixed(2)}</h3>
-          </div>
-          <Map className="w-12 h-12 text-slate-100" />
-        </div>
-        <div className="bg-white p-6 border-l-4 border-l-amber-500 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-medium text-slate-500 mb-1 uppercase tracking-wider">Daerah Tertinggi</p>
-            <h3 className="text-xl font-bold text-slate-800">{taburanDaerah.length > 0 ? taburanDaerah[0][0] : 'Tiada'}</h3>
-            <p className="text-sm text-slate-500">{taburanDaerah.length > 0 ? `${taburanDaerah[0][1]} Taman` : ''}</p>
-          </div>
-          <MapPin className="w-12 h-12 text-amber-100" />
+          <button
+            onClick={generatePDFReport}
+            className="bg-blue-600 text-white px-4 py-2 text-sm font-medium hover:bg-blue-700 transition-colors"
+          >
+            Jana PDF Report
+          </button>
+          <button
+            onClick={() => {
+              setSelectedPBT(null);
+              setAiInsights("");
+            }}
+            className="flex items-center space-x-2 bg-slate-100 text-slate-700 px-4 py-2 text-sm font-medium hover:bg-slate-200 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Kembali ke Senarai PBT</span>
+          </button>
         </div>
       </div>
 
-      {/* VIS-01 — customizable drag-and-drop dashboard */}
-      <DashboardWidgets />
+          {/* VIS-01 — customizable drag-and-drop dashboard (stat cards) */}
+          <DashboardWidgets tamanList={tamanList} selectedPBT={selectedPBT} />
 
-      {/* VIS-02 — facility condition & maintenance priority */}
-      <ConditionPanel />
+          {/* VIS-02 — facility condition & maintenance priority (this daerah only) */}
+          <ConditionPanel selectedPBT={selectedPBT} />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Carta Bar Mudah: Taburan Mengikut Daerah */}
+        {/* Carta Bar: Kedudukan Taman Mengikut Keluasan (Ekar) */}
         <div className="bg-white p-6 border border-slate-200">
-          <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider mb-6 border-b border-slate-200 pb-2">Bilangan Taman Mengikut Daerah</h3>
-          <div className="space-y-4">
-            {taburanDaerah.map(([daerah, count]) => {
-              const peratus = (count / jumlahTaman) * 100;
+          <h3 className="text-sm font-semibold text-slate-900 uppercase tracking-wider mb-6 border-b border-slate-200 pb-2">Kedudukan Taman Mengikut Keluasan</h3>
+          <div className="space-y-4 max-h-96 overflow-y-auto pr-1">
+            {keluasanRanked.map((t, idx) => {
+              const peratus = jumlahKeluasan > 0 ? (t.keluasanNum / jumlahKeluasan) * 100 : 0;
               return (
-                <div key={daerah}>
+                <div key={t.id}>
                   <div className="flex justify-between text-sm mb-1">
-                    <span className="font-medium text-slate-700">{daerah}</span>
-                    <span className="text-slate-500">{count} taman ({peratus.toFixed(1)}%)</span>
+                    <span className="font-medium text-slate-700">
+                      <span className="text-slate-400 mr-1">{idx + 1}.</span>{t.nama}
+                    </span>
+                    <span className="text-slate-500">{t.keluasanNum.toFixed(2)} ekar ({peratus.toFixed(1)}%)</span>
                   </div>
                   <div className="w-full bg-slate-100 h-2">
                     <div className="bg-blue-600 h-2" style={{ width: `${peratus}%` }}></div>
@@ -3899,11 +3920,11 @@ const PBT_LOGOS = {
                 </div>
               );
             })}
-            {taburanDaerah.length === 0 && <p className="text-slate-400 text-center py-4 text-sm">Tiada data direkodkan.</p>}
+            {keluasanRanked.length === 0 && <p className="text-slate-400 text-center py-4 text-sm">Tiada data direkodkan.</p>}
           </div>
           <div className="mt-8">
-  <Bar data={daerahChartData} />
-</div>
+            <Bar data={keluasanChartData} />
+          </div>
         </div>
 
         {/* Taburan Mengikut Jenis */}
